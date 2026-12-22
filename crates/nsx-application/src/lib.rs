@@ -41,7 +41,7 @@ pub trait Services: Send + Sync + 'static {
     fn build(&self) -> updates::Build {
         updates::Build::Standard
     }
-    fn check_update(&self, _access: updates::Access) -> Result<Option<updates::Release>, String> {
+    fn check_update(&self) -> Result<Option<updates::Release>, String> {
         Err("Update checks are unavailable.".into())
     }
     fn download_update(
@@ -211,7 +211,6 @@ pub struct Preferences {
     pub accent: u8,
     pub quick_note: bool,
     pub check_updates: bool,
-    pub github_cli: bool,
     pub wrap: bool,
     pub mono: bool,
     pub font_size: u16,
@@ -238,7 +237,6 @@ impl Default for Preferences {
             accent: 0,
             quick_note: false,
             check_updates: false,
-            github_cli: false,
             wrap: true,
             mono: false,
             font_size: 16,

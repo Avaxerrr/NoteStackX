@@ -16,7 +16,7 @@ Closing the window preserves drafts in a local session. **Ctrl+S** writes the ac
 
 ## Updates
 
-Open **View → About & updates** for the installed version, [what’s new](docs/WHATS-NEW.md) and [update options](docs/GUIDE.md#about-and-updates). Checking at startup is optional. The app asks before downloading and again before applying an update.
+Open **View → About & updates** for the installed version, [what’s new](docs/WHATS-NEW.md) and [update options](docs/GUIDE.md#about-and-updates). Update checks use public GitHub releases and require no sign-in or extra software. Checking at startup is optional. The app asks before downloading and again before applying an update.
 
 [GitHub releases](https://github.com/Avaxerrr/NoteStackX/releases) · [Report an issue](https://github.com/Avaxerrr/NoteStackX/issues) · [Avaxerrr](https://github.com/Avaxerrr)
 
@@ -41,3 +41,9 @@ cargo run --locked --release
 Run `./scripts/package.ps1` in PowerShell to test the workspace and create a standalone Windows executable and a ZIP with the guides in `dist`. Add `-Gpu` or `-CompactGpu` to build one of the [experimental GPU variants](docs/GUIDE.md). The standard build uses software rendering.
 
 NoteStackX runs without an installer or a cloud account. This is a development release. Keep independent backups of important files.
+
+## License
+
+NoteStackX is available under the [MIT License](LICENSE). Copyright (c) 2026 Avaxerrr.
+
+Third-party components retain their own licenses. The Windows packages include notices for [Iced](docs/ICED-LICENSE.txt), [cosmic-text](docs/COSMIC-TEXT-LICENSE.txt), [Spellbook](docs/SPELLBOOK-LICENSE.txt) and the [English spelling dictionary](docs/SCOWL-LICENSE.txt).

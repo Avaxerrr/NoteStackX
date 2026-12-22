@@ -2,6 +2,7 @@
 name = "nsx-formats"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 nsx-application = {path="../nsx-application"}

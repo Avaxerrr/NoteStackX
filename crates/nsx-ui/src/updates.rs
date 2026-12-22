@@ -5,12 +5,13 @@ use iced::{
     Center, Fill,
     widget::{button, column, container, progress_bar, row, text},
 };
-use nsx_application::updates::{Access, Download, Link, Release, VERSION};
+use nsx_application::updates::{Download, Link, Release, VERSION};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Default)]
 pub(super) struct State {
     pub visible: bool,
+    license_open: bool,
     phase: Phase,
     request: u64,
     error: Option<String>,
@@ -43,7 +44,7 @@ pub(super) enum Action {
     Check,
     Checked(u64, Result<Option<Arc<Release>>, String>),
     Auto,
-    Cli,
+    License,
     Fetch,
     Fetched(u64, Result<Download, String>),
     Apply,
@@ -78,13 +79,8 @@ impl App {
                 let request = state.request;
                 state.phase = Phase::Checking;
                 state.error = None;
-                let access = if self.prefs.github_cli && !self.private {
-                    Access::GitHubCli
-                } else {
-                    Access::Public
-                };
                 return effects::work(
-                    move || service.check_update(access).map(|r| r.map(Arc::new)),
+                    move || service.check_update().map(|r| r.map(Arc::new)),
                     move |r| msg(Checked(request, r)),
                 );
             }
@@ -109,12 +105,7 @@ impl App {
                 self.prefs.check_updates = !self.prefs.check_updates;
                 self.pending = true;
             }
-            Cli if !self.private && state.can_check() => {
-                self.prefs.github_cli = !self.prefs.github_cli;
-                self.pending = true;
-                state.phase = Phase::Idle;
-                state.error = None;
-            }
+            License => state.license_open = !state.license_open,
             Fetch if !self.private => {
                 let Phase::Checked(Some(release)) = &state.phase else {
                     return Task::none();
@@ -291,9 +282,9 @@ impl App {
         if state.can_check() {
             content = content.push(pill(p, "Check for updates", msg(Check), true));
             if !self.private {
-                content=content.push(toggle(p,"Check at startup",self.prefs.check_updates,msg(Auto)))
-                    .push(toggle(p,"Use GitHub CLI",self.prefs.github_cli,msg(Cli)))
-                    .push(label("Enable GitHub CLI for private releases. Checks use your gh sign-in. Downloads always require a click.",12,p.dim));
+                content = content
+                    .push(toggle(p, "Check at startup", self.prefs.check_updates, msg(Auto)))
+                    .push(label("Checks public GitHub releases. You choose when to download and apply updates.", 12, p.dim));
             } else {
                 content = content.push(label(
                     "Private windows can only check public releases manually.",
@@ -317,7 +308,21 @@ impl App {
                 .style(move |_| card(p)),
             )
             .push(project("GitHub repository", Link::Project))
-            .push(project("Report an issue", Link::Issues));
+            .push(project("Report an issue", Link::Issues))
+            .push(line(p))
+            .push(pill(
+                p,
+                if state.license_open {
+                    "Hide MIT License"
+                } else {
+                    "MIT License"
+                },
+                msg(License),
+                state.license_open,
+            ));
+        if state.license_open {
+            content = content.push(label(include_str!("../../../LICENSE").trim(), 13, p.ink));
+        }
         sidebar(self, p, "sync", "About & updates", content.into())
     }
 }

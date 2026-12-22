@@ -1,7 +1,7 @@
 //! Release adapter. Only an explicit Apply action changes the executable.
 //! Keep a locally recoverable original and let the normal close path save tabs.
 mod transport;
-use nsx_application::updates::{self, Access, Asset, Build, Download, Link, Prepared, Release};
+use nsx_application::updates::{self, Asset, Build, Download, Link, Prepared, Release};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
@@ -26,12 +26,12 @@ pub fn build() -> Build {
 pub fn open(link: Link) -> Result<(), String> {
     open::that(link.url()).map_err(|_| "Could not open the default browser.".into())
 }
-pub fn check(access: Access) -> Result<Option<Release>, String> {
+pub fn check() -> Result<Option<Release>, String> {
     let mut file = tempfile::tempfile().map_err(|_| DISK)?;
-    transport::fetch(access, None, &mut file, 2 * 1024 * 1024, &AtomicU64::new(0))?;
+    transport::fetch(None, &mut file, 2 * 1024 * 1024, &AtomicU64::new(0))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(|_| DISK)?;
-    updates::latest(&bytes, build(), access)
+    updates::latest(&bytes, build())
 }
 
 fn hash(file: &mut File) -> io::Result<String> {
@@ -82,7 +82,7 @@ pub fn download(release: &Release, progress: &AtomicU64) -> Result<Download, Str
         .tempfile_in(target.parent().ok_or(DISK)?)
         .map_err(|_| DISK)?;
     let file = stage.as_file_mut();
-    transport::fetch(release.access, Some(asset.id), file, asset.size, progress)?;
+    transport::fetch(Some(asset.id), file, asset.size, progress)?;
     file.sync_all().map_err(|_| DISK)?;
     verify(file, asset)?;
     Ok(Arc::new(Package {
@@ -265,8 +265,14 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Explicit GitHub CLI access to the project"]
-    fn live_private_check() {
-        check(Access::GitHubCli).unwrap();
+    #[ignore = "Contacts the public GitHub release endpoint"]
+    fn live_public_check() {
+        match check() {
+            Ok(_) => println!("Public release feed available"),
+            Err(message) if message.starts_with("Public updates are unavailable") => {
+                println!("Private or missing repository correctly reported as unavailable")
+            }
+            Err(message) => panic!("{message}"),
+        }
     }
 }

@@ -10,12 +10,14 @@ To try OpenGL on Windows, run **NoteStackX-OpenGL.cmd** from the extracted GPU p
 
 Open **View → About & updates** or choose **About & updates** at the bottom of Settings. Check the installed version and build, read [what’s new](WHATS-NEW.md), or open the GitHub repository, release history, developer profile or issue tracker in your browser.
 
-1. Choose **Check for updates** to look for a newer stable release on GitHub. For a private repository, turn on **Use GitHub CLI** first. Install GitHub CLI in its standard location and sign in to GitHub with an account that can read the repository. NoteStackX lets the CLI manage authentication.
+1. Choose **Check for updates** to look for a newer stable release on GitHub. The app checks public releases without signing in. If the repository is private or unavailable, open **Release history** in your browser.
 2. Review the release notes and choose **Download**. The Windows x64 updater selects the matching Standard, GPU or Compact GPU executable. Keep the packaged executable’s original name in a writable local folder. If the right download or its SHA-256 digest is missing, use **Release history** instead.
 3. Choose **Apply update** or **Discard**. The app checks the file against GitHub’s SHA-256 digest before applying it. This checks the download against the published file. Builds are currently unsigned.
 4. Close NoteStackX normally and reopen it from the same location. The previous executable stays in a folder beginning with `NoteStackX-backup-` beside the app. Keep it until the new version works. For a manual rollback, close the app and restore that executable. Export important drafts before downgrading because older versions may not read newer sessions.
 
-**Check at startup** and **Use GitHub CLI** are off by default. Checks contact GitHub for release information without sending notes, filenames or recovery data. GitHub receives your network address and, when using the CLI, your account request. Private windows allow manual public checks only. You can also download a ZIP from **Release history** to refresh the guides and launcher.
+**Check at startup** is off by default. Checks contact GitHub without sending notes, filenames, account credentials or recovery data. GitHub receives your network address. Private windows allow manual checks only. You can also download a ZIP from **Release history** to refresh the guides and launcher.
+
+Select **MIT License** at the bottom of **About & updates** to read the [project license](../LICENSE) offline.
 
 ## Tabs and the custom title bar
 

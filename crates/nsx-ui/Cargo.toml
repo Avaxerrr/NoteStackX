@@ -2,6 +2,7 @@
 name = "nsx-ui"
 version.workspace = true
 edition = "2024"
+license.workspace = true
 
 [features]
 gpu = ["iced/wgpu"]

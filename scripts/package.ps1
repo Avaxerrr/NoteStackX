@@ -42,7 +42,7 @@ try {
     foreach ($filename in $published) {
         Copy-Item -LiteralPath (Join-Path $root "docs/$filename") -Destination $guides.FullName
     }
-    $files = @($exe, (Join-Path $root 'README.md'), $guides.FullName)
+    $files = @($exe, (Join-Path $root 'README.md'), (Join-Path $root 'LICENSE'), $guides.FullName)
     if ($Gpu) {
         $launcher = Join-Path $output 'NoteStackX-OpenGL.cmd'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'NoteStackX-OpenGL.cmd') -Destination $launcher -Force

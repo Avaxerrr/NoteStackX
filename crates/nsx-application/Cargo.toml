@@ -2,6 +2,7 @@
 name = "nsx-application"
 version.workspace = true
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 semver = "1"

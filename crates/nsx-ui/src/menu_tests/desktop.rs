@@ -182,7 +182,7 @@ Some **bold** and *italic* text.",
 fn about_panel_returns_to_settings_and_checks_are_opt_in() {
     use crate::updates::Action as U;
     let mut app = boot(None, false);
-    assert!(!app.prefs.github_cli && !app.prefs.check_updates);
+    assert!(!app.prefs.check_updates);
     let mut w = Window::new(&app);
     send(&mut app, Msg::Panel(Panel::Settings));
     send(&mut app, Msg::SettingsScroll(120.));
@@ -194,26 +194,25 @@ fn about_panel_returns_to_settings_and_checks_are_opt_in() {
     assert_eq!(app.settings_scroll, 120.);
     send(&mut app, Msg::Updates(U::Show));
     send(&mut app, Msg::Updates(U::Auto));
-    send(&mut app, Msg::Updates(U::Cli));
-    assert!(app.prefs.github_cli && app.prefs.check_updates);
+    assert!(app.prefs.check_updates);
+    send(&mut app, Msg::Updates(U::License));
+    w.paint(&app);
     send(
         &mut app,
         Msg::Key(Key::Named(Named::Escape), Modifiers::empty()),
     );
     assert!(!app.updates.visible);
     let mut private = boot(None, true);
-    for action in [U::Auto, U::Cli, U::Apply] {
+    for action in [U::Auto, U::Apply] {
         send(&mut private, Msg::Updates(action));
     }
-    assert!(
-        !private.prefs.check_updates && !private.prefs.github_cli && !private.updates.applying()
-    );
+    assert!(!private.prefs.check_updates && !private.updates.applying());
 }
 
 #[test]
 fn updates_reject_stale_results_and_require_explicit_application() {
     use crate::updates::Action as U;
-    use nsx_application::updates::{Access, Build, Prepared, latest};
+    use nsx_application::updates::{Build, Prepared, latest};
     use std::sync::atomic::{AtomicBool, Ordering};
     #[derive(Debug)]
     struct Mock(AtomicBool);
@@ -231,7 +230,7 @@ fn updates_reject_stale_results_and_require_explicit_application() {
     let mut w = Window::new(&app);
     let raw = serde_json::json!([{"tag_name":"v99.0.0","published_at":"2026-01-01","draft":false,"prerelease":false,
         "body":"Release notes","assets":[{"id":17,"name":"NoteStackX.exe","state":"uploaded","size":50,"digest":format!("sha256:{}","a".repeat(64))}]}]);
-    let release = latest(raw.to_string().as_bytes(), Build::Standard, Access::Public)
+    let release = latest(raw.to_string().as_bytes(), Build::Standard)
         .unwrap()
         .map(Arc::new);
     let file = Arc::new(Mock(AtomicBool::new(false)));

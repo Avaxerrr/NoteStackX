@@ -35,12 +35,6 @@ impl Build {
         }
     }
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Access {
-    Public,
-    GitHubCli,
-}
-
 #[derive(Clone, Copy, Debug)]
 pub enum Link {
     Project,
@@ -63,7 +57,6 @@ pub struct Release {
     pub version: Version,
     pub notes: String,
     pub asset: Option<Asset>,
-    pub access: Access,
     pub build: Build,
 }
 impl Release {
@@ -98,7 +91,7 @@ struct File {
     digest: Option<String>,
 }
 
-pub fn latest(json: &[u8], build: Build, access: Access) -> Result<Option<Release>, String> {
+pub fn latest(json: &[u8], build: Build) -> Result<Option<Release>, String> {
     let entries: Vec<Entry> =
         serde_json::from_slice(json).map_err(|_| "GitHub returned invalid release information.")?;
     let Some((version, entry)) = entries
@@ -143,7 +136,6 @@ pub fn latest(json: &[u8], build: Build, access: Access) -> Result<Option<Releas
         version,
         notes,
         asset,
-        access,
         build,
     }))
 }
@@ -156,6 +148,21 @@ mod tests {
         json!({"tag_name":tag,"draft":false,"prerelease":false,"published_at":"2026-01-01",
             "body":"Update", "assets":[{"id":42,"name":"NoteStackX.exe","size":500,"state":"uploaded","digest":format!("sha256:{}", "a".repeat(64))}]})
     }
+    #[test]
+    fn previous_update_preferences_still_load() {
+        let prefs: crate::Preferences =
+            serde_json::from_str(r#"{"github_cli":true,"check_updates":true,"font_size":19}"#)
+                .unwrap();
+        assert!(prefs.check_updates);
+        assert_eq!(prefs.font_size, 19);
+        assert!(
+            serde_json::to_value(prefs)
+                .unwrap()
+                .get("github_cli")
+                .is_none()
+        );
+    }
+
     #[test]
     fn stable_numeric_order_ignores_drafts_and_previews() {
         let mut draft = entry("v99.0.0");
@@ -171,24 +178,18 @@ mod tests {
             entry("bad")
         ])
         .to_string();
-        let r = latest(data.as_bytes(), Build::Standard, Access::GitHubCli)
-            .unwrap()
-            .unwrap();
+        let r = latest(data.as_bytes(), Build::Standard).unwrap().unwrap();
         assert_eq!(r.version.to_string(), "1.10.0");
         assert_eq!(r.asset.unwrap().id, 42);
         assert!(
-            latest(data.as_bytes(), Build::Gpu, Access::Public)
+            latest(data.as_bytes(), Build::Gpu)
                 .unwrap()
                 .unwrap()
                 .asset
                 .is_none()
         );
-        assert!(
-            latest(b"[]", Build::Compact, Access::Public)
-                .unwrap()
-                .is_none()
-        );
-        assert!(latest(b"{}", Build::Standard, Access::Public).is_err());
+        assert!(latest(b"[]", Build::Compact).unwrap().is_none());
+        assert!(latest(b"{}", Build::Standard).is_err());
     }
     #[test]
     fn invalid_assets_and_downgrades_are_unavailable() {
@@ -201,13 +202,9 @@ mod tests {
         ] {
             let mut e = entry("v0.0.1");
             e["assets"][0][key] = value;
-            let r = latest(
-                json!([e]).to_string().as_bytes(),
-                Build::Standard,
-                Access::Public,
-            )
-            .unwrap()
-            .unwrap();
+            let r = latest(json!([e]).to_string().as_bytes(), Build::Standard)
+                .unwrap()
+                .unwrap();
             assert!(r.asset.is_none() && !r.newer());
         }
     }

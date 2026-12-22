@@ -43,11 +43,8 @@ impl Services for Backend {
     fn build(&self) -> nsx_application::updates::Build {
         updates::build()
     }
-    fn check_update(
-        &self,
-        access: nsx_application::updates::Access,
-    ) -> Result<Option<nsx_application::updates::Release>, String> {
-        updates::check(access)
+    fn check_update(&self) -> Result<Option<nsx_application::updates::Release>, String> {
+        updates::check()
     }
     fn download_update(
         &self,

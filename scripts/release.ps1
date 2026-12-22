@@ -34,6 +34,14 @@ try {
         $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
         $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
         try {
+            $license = $archive.GetEntry('LICENSE')
+            if (!$license) { throw "Missing MIT license for $name" }
+            $stream = $license.Open()
+            try {
+                if ((Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath 'LICENSE').Hash) {
+                    throw "License mismatch for $name"
+                }
+            } finally { $stream.Dispose() }
             $entry = $archive.GetEntry($exe.Name)
             if (!$entry) { throw "Missing $name in package" }
             $stream = $entry.Open()
