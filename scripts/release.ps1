@@ -21,56 +21,56 @@ try {
         throw 'Release packages require a Windows x64 MSVC host.'
     }
     if (!(Get-Content docs/WHATS-NEW.md -Raw).Trim()) { throw 'Missing release notes' }
-    if (!$VerifyOnly) {
-        & ./scripts/package.ps1 -Gpu
-        & ./scripts/package.ps1 -CompactGpu
-        & ./scripts/package.ps1
-        $env:NOTESTACKX_ROOT = $root
-        & (Join-Path $SetupWeaveRoot 'build-notestackx.ps1')
-    }
-    $names = @('NoteStackX','NoteStackX-GPU','NoteStackX-Compact')
     $assets = Join-Path $root 'target/release-assets'
     if (!$VerifyOnly -and (Test-Path -LiteralPath $assets)) {
         throw 'Use a clean release-assets directory to avoid including stale files.'
     }
-    $checksums = foreach ($name in $names) {
-        $exe = Get-Item -LiteralPath "dist/$name.exe"
-        $zip = Get-Item -LiteralPath "dist/$name-Windows-x64.zip"
-        if ($exe.VersionInfo.ProductName -cne 'NoteStackX' -or $exe.VersionInfo.ProductVersion -cne $version -or $exe.Length -gt 64MB) {
-            throw "Unexpected executable metadata for $name"
-        }
-        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
-        $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+    if (!$VerifyOnly) {
+        & ./scripts/package.ps1 -Portable
+        & ./scripts/package.ps1
+        $env:NOTESTACKX_ROOT = $root
+        & (Join-Path $SetupWeaveRoot 'build-notestackx.ps1')
+    }
+    # The standard ZIP is an internal input to SetupWeave only.
+    $installer = 'NoteStackX-Installer.exe'
+    $name = 'NoteStackX-Portable'
+    $exe = Get-Item -LiteralPath "dist/$name.exe"
+    $zip = Get-Item -LiteralPath "dist/$name.zip"
+    if ($exe.VersionInfo.FileDescription -cne 'NoteStackX Portable') { throw 'Expected the portable build.' }
+    if ($exe.VersionInfo.ProductName -cne 'NoteStackX' -or $exe.VersionInfo.ProductVersion -cne $version -or $exe.Length -gt 64MB) {
+        throw "Unexpected executable metadata for $name"
+    }
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
+    $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+    try {
+        $license = $archive.GetEntry('LICENSE')
+        if (!$license) { throw "Missing MIT license for $name" }
+        $stream = $license.Open()
         try {
-            $license = $archive.GetEntry('LICENSE')
-            if (!$license) { throw "Missing MIT license for $name" }
-            $stream = $license.Open()
-            try {
-                if ((Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath 'LICENSE').Hash) {
-                    throw "License mismatch for $name"
-                }
-            } finally { $stream.Dispose() }
-            $entry = $archive.GetEntry($exe.Name)
-            if (!$entry) { throw "Missing $name in package" }
-            $stream = $entry.Open()
-            try {
-                if ((Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash -ne $hash) { throw "Package mismatch for $name" }
-            } finally { $stream.Dispose() }
-        } finally { $archive.Dispose() }
+            if ((Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath 'LICENSE').Hash) {
+                throw "License mismatch for $name"
+            }
+        } finally { $stream.Dispose() }
+        $entry = $archive.GetEntry($exe.Name)
+        if (!$entry) { throw "Missing $name in package" }
+        $stream = $entry.Open()
+        try {
+            if ((Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash -ne $hash) { throw "Package mismatch for $name" }
+        } finally { $stream.Dispose() }
+    } finally { $archive.Dispose() }
+    $checksums = @(
         "$hash  $($exe.Name)"
         "$((Get-FileHash -Algorithm SHA256 -LiteralPath $zip.FullName).Hash.ToLowerInvariant())  $($zip.Name)"
-    }
+    )
     $setup = Get-Item -LiteralPath (Join-Path $SetupWeaveRoot 'dist/NoteStackX-Setup.exe')
     if ($setup.VersionInfo.ProductName -cne 'NoteStackX' -or $setup.VersionInfo.ProductVersion -cne $version -or $setup.Length -gt 64MB) {
         throw 'Unexpected setup metadata'
     }
-    $checksums += "$((Get-FileHash -Algorithm SHA256 -LiteralPath $setup.FullName).Hash.ToLowerInvariant())  $($setup.Name)"
+    $checksums += "$((Get-FileHash -Algorithm SHA256 -LiteralPath $setup.FullName).Hash.ToLowerInvariant())  $installer"
     if (!$VerifyOnly) {
         New-Item -ItemType Directory -Path $assets | Out-Null
-        Copy-Item -LiteralPath $setup.FullName -Destination $assets
-        foreach ($name in $names) {
-            Copy-Item -LiteralPath "dist/$name.exe","dist/$name-Windows-x64.zip" -Destination $assets
-        }
+        Copy-Item -LiteralPath $setup.FullName -Destination (Join-Path $assets $installer)
+        Copy-Item -LiteralPath $exe.FullName,$zip.FullName -Destination $assets
         Copy-Item -LiteralPath 'docs/WHATS-NEW.md' -Destination $assets
         $checksums | Set-Content -LiteralPath (Join-Path $assets 'SHA256SUMS.txt') -Encoding ascii
     }

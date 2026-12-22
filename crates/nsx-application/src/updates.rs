@@ -15,6 +15,7 @@ pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Build {
     Standard,
+    Portable,
     Installed,
     Gpu,
     Compact,
@@ -24,7 +25,8 @@ impl Build {
     pub fn filename(self) -> &'static str {
         match self {
             Self::Standard => "NoteStackX.exe",
-            Self::Installed => "NoteStackX-Setup.exe",
+            Self::Portable => "NoteStackX-Portable.exe",
+            Self::Installed => "NoteStackX-Installer.exe",
             Self::Gpu => "NoteStackX-GPU.exe",
             Self::Compact => "NoteStackX-Compact.exe",
         }
@@ -32,6 +34,7 @@ impl Build {
     pub fn label(self) -> &'static str {
         match self {
             Self::Standard => "Standard",
+            Self::Portable => "Portable",
             Self::Installed => "Installed",
             Self::Gpu => "GPU",
             Self::Compact => "Compact GPU",
@@ -180,7 +183,7 @@ mod tests {
             .is_none()
         );
         let mut setup = release["assets"][0].clone();
-        setup["name"] = json!("NoteStackX-Setup.exe");
+        setup["name"] = json!("NoteStackX-Installer.exe");
         setup["id"] = json!(99);
         release["assets"].as_array_mut().unwrap().push(setup);
         let data = json!([release]).to_string();
@@ -203,6 +206,26 @@ mod tests {
             42
         );
     }
+    #[test]
+    fn portable_updates_require_one_matching_asset() {
+        let mut r = entry("v1.2.3");
+        let mut portable = r["assets"][0].clone();
+        portable["name"] = json!("NoteStackX-Portable.exe");
+        portable["id"] = json!(17);
+        let get = |r: &serde_json::Value, build| {
+            latest(json!([r]).to_string().as_bytes(), build)
+                .unwrap()
+                .unwrap()
+                .asset
+        };
+        assert!(get(&r, Build::Portable).is_none());
+        r["assets"].as_array_mut().unwrap().push(portable.clone());
+        assert_eq!(get(&r, Build::Portable).unwrap().id, 17);
+        assert!(get(&r, Build::Installed).is_none());
+        r["assets"].as_array_mut().unwrap().push(portable);
+        assert!(get(&r, Build::Portable).is_none());
+    }
+
     #[test]
     fn stable_numeric_order_ignores_drafts_and_previews() {
         let mut draft = entry("v99.0.0");

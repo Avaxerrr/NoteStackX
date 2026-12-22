@@ -2,7 +2,7 @@
 
 ## Install on Windows
 
-Run **NoteStackX-Setup.exe** for the standard Windows x64 edition. Setup works offline and installs for your account. The default folder is `%LOCALAPPDATA%\Programs\NoteStackX`. Pick a dedicated folder and choose your shortcuts. If a portable copy already owns the Open with entry, remove the registration in that copy first or turn off registration during setup.
+Run **NoteStackX-Installer.exe** for the standard Windows x64 edition. Setup works offline and installs for your account. The default folder is `%LOCALAPPDATA%\Programs\NoteStackX`. Pick a dedicated folder and choose your shortcuts. If a portable copy already owns the Open with entry, remove the registration in that copy first or turn off registration during setup.
 
 ### Choose file types
 
@@ -16,13 +16,22 @@ When NoteStackX is your default, Explorer can show a lined page for plain text, 
 
 Close the installed editor before upgrading, repairing or uninstalling. Reopen the same setup package to repair managed files or change shortcuts and registered file types. Upgrades retain your selections for supported extensions. Repair replaces modified application files. Keep your own notes outside the program folder. To remove NoteStackX, use **Windows Settings → Apps → Installed apps → NoteStackX → Uninstall**. Setup leaves your notes, recovery profile and preferences in place. A Windows-locked maintenance copy may remain in the per-user setup cache until the next setup run.
 
-## Portable builds
+## Portable edition
 
-For low memory use, start **NoteStackX.exe**. It scrolls the side panels using the software renderer. The experimental **NoteStackX-GPU.exe** can make large redraws faster. Both use the same documents and session. Close one before starting the other to resume the same tabs. You can also use `--private` to try a separate session.
+Run **NoteStackX-Portable.exe** in a dedicated writable folder, or extract **NoteStackX-Portable.zip** for offline guides. Both contain the same editor. **NoteStackX-data** beside the executable holds your drafts, settings, personal words and local history. Anyone who can read the folder can read unencrypted drafts.
 
-To try OpenGL on Windows, run **NoteStackX-OpenGL.cmd** from the extracted GPU package. Keep it beside **NoteStackX-GPU.exe**. It starts the same editor with an OpenGL preference for that launch and allows software fallback. Start the executable directly to return to automatic selection.
+Close NoteStackX before disconnecting a drive. If recovery fails, save your work separately before closing. If the folder cannot be opened at startup, you can choose a private window without recovery. The app never silently redirects portable recovery into your Windows profile.
 
-**NoteStackX-Compact.exe** is an experimental Windows build that starts with OpenGL and tries DirectX 12, Vulkan and software in turn if initialization fails. It uses the same profile as the regular editor. Close the editor before switching builds, or start Compact with `--private` for a separate session. Use the standard executable if you see display issues.
+Move the entire folder. Original documents and linked pictures stay at their saved paths. Check the paths on another PC before saving, or use **Save As**. Leave **Encrypt recovery** off to move between Windows accounts. If already enabled, turn it off on the original PC and let both checkpoints finish updating before moving the folder.
+
+### Upgrading from v0.1.0
+
+The v0.1.0 updater can show the new version but only recognizes the old download names. Use **Release history** for this upgrade. Installed users should close the editor and run **NoteStackX-Installer.exe**. Choose **Upgrade** to retain the installed profile.
+
+For a standalone copy, save important drafts separately, close all editor windows and keep your previous copy until you verify the new one.
+
+- If you used the `notestackx.portable` marker, place **NoteStackX-Portable.exe** alongside the existing **NoteStackX-data**. The portable build needs no marker.
+- If your old copy used the default Windows profile, the new portable edition starts separately. To bring settings and drafts with you, copy the closed profile folder `%LOCALAPPDATA%\NoteStackX` beside the executable as **NoteStackX-data** before first launch. Keep the original. Never merge or overwrite two profiles. Only copy personal data to a location you trust.
 
 ## About and updates
 
@@ -30,14 +39,14 @@ Open **View → About & updates** or choose **About & updates** at the bottom of
 
 **Installed edition.** Check for updates and download the matching setup package. Choose **Open setup**, close the editor normally to finish saving drafts, then choose **Upgrade** in the setup window. If the setup download is missing, use Release history. Avoid copying a portable executable over an installation.
 
-**Portable editions**
+**Portable edition**
 
 1. Choose **Check for updates** to look for a newer stable release on GitHub. The app checks public releases without signing in. If the repository is private or unavailable, open **Release history** in your browser.
-2. Review the release notes and choose **Download**. The Windows x64 updater selects the matching Standard, GPU or Compact GPU executable. Keep the packaged executable’s original name in a writable local folder. If the right download or its SHA-256 digest is missing, use **Release history** instead.
+2. Review the release notes and choose **Download**. The Windows x64 updater selects NoteStackX-Portable.exe. Keep the packaged executable’s original name in a writable local folder. If the right download or its SHA-256 digest is missing, use **Release history** instead.
 3. Choose **Apply update** or **Discard**. The app checks the file against GitHub’s SHA-256 digest before applying it. This checks the download against the published file. Builds are currently unsigned.
 4. Close NoteStackX normally and reopen it from the same location. The previous executable stays in a folder beginning with `NoteStackX-backup-` beside the app. Keep it until the new version works. For a manual rollback, close the app and restore that executable. Export important drafts before downgrading because older versions may not read newer sessions.
 
-**Check at startup** is off by default. Checks contact GitHub without sending notes, filenames, account credentials or recovery data. GitHub receives your network address. Private windows allow manual checks only. You can also download a ZIP from **Release history** to refresh the guides and launcher.
+**Check at startup** is off by default. Checks contact GitHub without sending notes, filenames, account credentials or recovery data. GitHub receives your network address. Private windows allow manual checks only. You can also download a ZIP from **Release history** to refresh the offline guides.
 
 Select **MIT License** at the bottom of **About & updates** to read the [project license](../LICENSE) offline.
 
@@ -96,11 +105,10 @@ The active file is checked in the background about every three seconds. For file
 
 ### Launch options
 
-- On Windows, launching again restores the existing window for that profile, including when minimized. Opening a file from Explorer adds a tab or selects the existing tab without reloading your draft. If a prompt or print preview is open, finish it first. Switching builds requires closing the running build.
+- On Windows, launching again restores the existing window for that profile, including when minimized. Opening a file from Explorer adds a tab or selects the existing tab without reloading your draft. If a prompt or print preview is open, finish it first. Installed and portable profiles open independently.
 - `NoteStackX.exe "C:\Notes\Plan.md" "C:\Notes\Tasks.txt"` opens files in tabs.
 - `NoteStackX.exe --private` opens a separate window that skips session reads and writes. Explicit file saves still work. Private windows never receive launches from Explorer.
 - If the regular window cannot accept a launch, Windows builds offer to open a private window. Choose **No** to cancel and try again. Older builds need a restart to enable this feature. The temporary `window-v1.bin` file in the profile identifies the running window and contains no document paths or text.
-- For a portable folder, put an empty file named `notestackx.portable` alongside the executable in a writable folder. Session files go in `NoteStackX-data` there. Moving the folder does not move documents saved elsewhere. Remove the marker to return to the regular profile.
 - A process-level `NSX_DATA_DIR` overrides these default locations. Use this for isolated testing.
 
 ## Writing and formatting

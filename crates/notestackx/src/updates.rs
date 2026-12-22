@@ -23,6 +23,8 @@ fn detect_build() -> Build {
         Build::Compact
     } else if cfg!(feature = "gpu") {
         Build::Gpu
+    } else if cfg!(feature = "portable") {
+        Build::Portable
     } else if std::env::current_exe().is_ok_and(|path| managed(&path)) {
         Build::Installed
     } else {

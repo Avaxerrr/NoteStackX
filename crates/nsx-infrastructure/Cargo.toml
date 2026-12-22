@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
+[features]
+portable = []
+
 [dependencies]
+same-file = "1"
 nsx-platform = { path = "../nsx-platform" }
 base64 = "0.22"
 directories = "6"

@@ -1,61 +1,73 @@
-# NoteStackX
+<p align="center"><img src="assets/icon.png" width="88" alt="NoteStackX icon"></p>
 
-NoteStackX is a Windows desktop text editor built with Rust and Iced. It starts with a blank note or the tabs from your last session. The app uses a custom title bar, a native editing surface and an offline-first Markdown preview. Opening a note never requests remote pictures. A user can review and approve an individual HTTPS picture in Split or Reading Mode.
+<h1 align="center">NoteStackX</h1>
 
-## Start here
+<p align="center">A lightweight Windows editor for quick notes, Markdown and code.<br>Built with Rust and Iced.</p>
 
-[Download NoteStackX for Windows x64](https://github.com/Avaxerrr/NoteStackX/releases/latest)
+<p align="center">
+  <a href="https://github.com/Avaxerrr/NoteStackX/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Avaxerrr/NoteStackX?color=7054df"></a>
+  <a href="https://github.com/Avaxerrr/NoteStackX/actions/workflows/desktop.yml"><img alt="Windows desktop checks" src="https://github.com/Avaxerrr/NoteStackX/actions/workflows/desktop.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-188477"></a>
+</p>
 
-For a per-user installation on Windows x64, run **NoteStackX-Setup.exe**. Choose your shortcuts and [file types for Explorer](docs/GUIDE.md#choose-file-types), then select **Install**. For a portable copy with the guides, extract **NoteStackX-Windows-x64.zip**. The GPU and Compact editions are experimental portable builds.
+<p align="center">
+  <a href="https://github.com/Avaxerrr/NoteStackX/releases/latest/download/NoteStackX-Installer.exe"><img alt="Download installer for Windows x64" src="https://img.shields.io/badge/Download_Installer-Windows_x64-6545d9?style=for-the-badge"></a>
+  <a href="https://github.com/Avaxerrr/NoteStackX/releases/latest/download/NoteStackX-Portable.exe"><img alt="Download portable executable for Windows x64" src="https://img.shields.io/badge/Download_Portable-Windows_x64-087c70?style=for-the-badge"></a>
+</p>
 
-The v0.1.0 binaries are unsigned. Windows may display a publisher warning. The release includes **SHA256SUMS.txt** so you can check your download with `Get-FileHash` in PowerShell.
+![NoteStackX in dark mode with Markdown source and a live preview of a weekend journal side by side](assets/markdown.png)
 
-On Windows, launching NoteStackX again brings the existing window forward. Files open in that window as tabs. Reopening a file selects its tab and keeps unsaved edits. Use `--private` for a separate window without session recovery.
+## Choose your download
 
-Launch **NoteStackX.exe**. In a source checkout the packaged executable is under `dist`. To open an existing file, use **Ctrl+O**, drop it onto the window, or pass its path as an argument. Try **Ctrl+Shift+N** for a Markdown tab and choose **Split** to see edits rendered beside the source.
+| Windows x64 | Best for |
+| --- | --- |
+| [Installer](https://github.com/Avaxerrr/NoteStackX/releases/latest/download/NoteStackX-Installer.exe) | Everyday use on one PC. Choose shortcuts and [file types for Explorer](docs/GUIDE.md#choose-file-types). |
+| [Portable EXE](https://github.com/Avaxerrr/NoteStackX/releases/latest/download/NoteStackX-Portable.exe) | A single executable for a writable folder or USB drive. |
+| [Portable ZIP](https://github.com/Avaxerrr/NoteStackX/releases/latest/download/NoteStackX-Portable.zip) | The same portable executable with offline guides and license notices. Extract before launching. |
 
-Press **Ctrl+Shift+P** to search commands. Use **Ctrl+Shift+O** to jump to a heading or symbol. With two documents open, choose **View → Compare tabs** and switch sides with **F6**. **Ctrl+Shift+H** opens recent files and local version history.
+Portable keeps tabs, drafts, preferences, personal words and history in **NoteStackX-data** beside the app. Close the editor and take the whole folder with you. Saved documents stay in the locations you choose. [Moving profiles and upgrading from v0.1.0](docs/GUIDE.md#portable-edition)
 
-Click the status bar language to highlight an unsaved note. Code gets line numbers and an active-line tint. Middle-click the editor to scroll, then press **Esc** to stop. On Windows, **Settings → Spelling → Check while typing** controls red spelling underlines in prose.
+Builds are unsigned, so Windows may show a publisher warning. Compare the output of PowerShell’s `Get-FileHash` with **SHA256SUMS.txt** on the [release page](https://github.com/Avaxerrr/NoteStackX/releases/latest).
 
-Open a Markdown file or press **Ctrl+Shift+N** to [edit formatted Markdown directly](docs/GUIDE.md#editing-formatted-markdown). Use **Source** to show or hide Markdown syntax and **Reading Mode** beside **Split** to read without editing. Try **File → New rich note** for styles, per-paragraph alignment and embedded pictures. Drop a picture onto either type of note or paste a copied bitmap. **Ctrl+P** opens [print preview](docs/PRINTING.md) with formatting for Markdown and rich notes. Settings includes system appearance, accent colors, a personal dictionary, optional Ctrl+Alt+N quick capture and Explorer registration.
+## What you can do
 
-Closing the window preserves drafts in a local session. **Ctrl+S** writes the actual file. Autosave to originals and Windows account protection for recovery are separate, optional settings. By default anyone with access to the recovery folder can read the drafts. Use `NoteStackX.exe --private` to skip session recovery.
+- **Pick up where you left off.** Close the window with unfinished drafts and reopen your tabs later. Press **Ctrl+S** to write a file.
+- **Write Markdown your way.** Press **Ctrl+Shift+N** for a Markdown tab. Edit formatted text directly, show the syntax, split the view or switch to Reading Mode.
+- **Create rich notes.** Style paragraphs, embed pictures and preview printed pages with **Ctrl+P**.
+- **Navigate large files.** Find commands with **Ctrl+Shift+P**, jump to a heading or symbol with **Ctrl+Shift+O**, or compare two tabs with **View → Compare tabs**.
+- **Edit code.** Choose a language in the status bar for syntax highlighting, line numbers and code folding.
 
-## Updates
+![NoteStackX in light mode showing Rust syntax highlighting and indentation guides](assets/code.png)
 
-Open **View → About & updates** for the installed version, [what’s new](docs/WHATS-NEW.md) and [update options](docs/GUIDE.md#about-and-updates). Update checks use public GitHub releases and require no sign-in or extra software. Checking at startup is optional. The app asks before downloading and again before applying an update.
+## Privacy and updates
 
-[GitHub releases](https://github.com/Avaxerrr/NoteStackX/releases) · [Report an issue](https://github.com/Avaxerrr/NoteStackX/issues) · [Avaxerrr](https://github.com/Avaxerrr)
+NoteStackX works offline. Opening a note never downloads remote pictures. You can approve individual HTTPS images in Split or Reading Mode.
 
-## Documentation
+Recovery is unencrypted by default. Use **Settings → Saving** to enable Windows account protection. Protected drafts require the original Windows account and keys. Use `--private` to skip session recovery for a window.
 
-- [User guide and shortcuts](docs/GUIDE.md)
-- [Rich writing and embedded pictures](docs/RICH.md)
-- [Markdown pictures, privacy and limits](docs/IMAGES.md)
-- [Folding, multiple cursors and reading positions](docs/EDITOR-TOOLS.md)
-- [Encoding, autosave and recovery protection](docs/FILE-OPTIONS.md)
-- [Printing and print preview](docs/PRINTING.md)
-- [NoteStackX file format (.nsx and legacy .nsxd)](docs/NSXD.md)
+**View → About & updates** checks GitHub for stable releases. Startup checks are off by default. You choose when to download and apply an update.
 
-## Build
+## Guides
 
-Install a current stable Rust toolchain. Windows MSVC builds also use the Visual C++ build tools and Windows SDK.
+[User guide and shortcuts](docs/GUIDE.md) · [Saving and recovery](docs/FILE-OPTIONS.md) · [Editor tools](docs/EDITOR-TOOLS.md) · [Markdown images](docs/IMAGES.md) · [Rich notes](docs/RICH.md) · [Printing](docs/PRINTING.md) · [File format](docs/NSXD.md)
+
+[What’s new](docs/WHATS-NEW.md) · [Report an issue](https://github.com/Avaxerrr/NoteStackX/issues) · [Developer](https://github.com/Avaxerrr)
+
+## Build from source
+
+Use stable Rust with the MSVC toolchain, Visual C++ build tools, the Windows SDK and PowerShell 7.
 
 ```powershell
-cargo run --locked --release
+cargo run --release --locked
+./scripts/package.ps1 -Portable
 ```
 
-Run `./scripts/package.ps1` in PowerShell to test the workspace and create a standalone Windows executable and a ZIP with the guides in `dist`. Add `-Gpu` or `-CompactGpu` to build one of the [experimental GPU variants](docs/GUIDE.md). The standard build uses software rendering.
+The portable files appear in `dist`. Run `./scripts/package.ps1` without flags to build the standard payload for the installer. The optional `-Gpu` and `-CompactGpu` flags are for local renderer experiments.
 
-To reproduce the v0.1.0 installer, copy the contents of the [pinned installer directory](https://github.com/Avaxerrr/NoteStackX/tree/3c885f4d771cf17445a71ea6eba3aac9aa3932c6/installer) into a folder named `SetupWeave` inside the editor checkout. After packaging the standard editor, run `./SetupWeave/build-notestackx.ps1`. The result is `SetupWeave/dist/NoteStackX-Setup.exe`. To package all editions with this snapshot, run `./scripts/release.ps1 -SetupWeaveRoot ./SetupWeave`.
+To build the installer locally, copy the contents of the [pinned installer directory](https://github.com/Avaxerrr/NoteStackX/tree/3c885f4d771cf17445a71ea6eba3aac9aa3932c6/installer) into a folder named `SetupWeave` inside the editor checkout. Run `./scripts/release.ps1 -SetupWeaveRoot ./SetupWeave` from a clean checkout. The release files go to `target/release-assets`. The script also supports a standalone SetupWeave workspace beside the editor checkout.
 
-For development with the standalone SetupWeave workspace, place it alongside the editor checkout and run `../SetupWeave/build-notestackx.ps1 -EditorRoot .` after packaging the standard editor.
+## License and acknowledgments
 
-NoteStackX runs without an installer or a cloud account. This is a development release. Keep independent backups of important files.
+[MIT License](LICENSE) · Copyright (c) 2026 Avaxerrr
 
-## License
-
-NoteStackX is available under the [MIT License](LICENSE). Copyright (c) 2026 Avaxerrr.
-
-Third-party components retain their own licenses. The Windows packages include notices for [Iced](docs/ICED-LICENSE.txt), [cosmic-text](docs/COSMIC-TEXT-LICENSE.txt), [Spellbook](docs/SPELLBOOK-LICENSE.txt) and the [English spelling dictionary](docs/SCOWL-LICENSE.txt).
+Third-party components retain their own licenses. See the notices for [Iced](docs/ICED-LICENSE.txt), [cosmic-text](docs/COSMIC-TEXT-LICENSE.txt), [Spellbook](docs/SPELLBOOK-LICENSE.txt) and the [English spelling dictionary](docs/SCOWL-LICENSE.txt).

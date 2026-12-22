@@ -16,32 +16,88 @@ use tempfile::NamedTempFile;
 const SLOTS: [&str; 2] = ["session.sqlite3", "session-backup.sqlite3"];
 static ACCESS: Mutex<()> = Mutex::new(());
 
-fn portable_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    dir.join("notestackx.portable")
-        .is_file()
-        .then(|| dir.join("NoteStackX-data"))
+const PORTABLE_DIR: &str = "NoteStackX-data";
+
+fn profile(
+    exe: &Path,
+    portable: bool,
+    override_dir: Option<std::ffi::OsString>,
+) -> Result<PathBuf, String> {
+    if let Some(dir) = override_dir.filter(|s| !s.is_empty()) {
+        return std::path::absolute(dir).map_err(|e| e.to_string());
+    }
+    let dir = exe.parent().ok_or("Cannot locate the editor folder.")?;
+    if portable || dir.join("notestackx.portable").is_file() {
+        return Ok(dir.join(PORTABLE_DIR));
+    }
+    BaseDirs::new()
+        .map(|base| base.data_local_dir().join("NoteStackX"))
+        .ok_or_else(|| "Could not locate your local data directory.".into())
 }
+
 pub fn data_dir() -> Result<PathBuf, String> {
-    let path = match std::env::var_os("NSX_DATA_DIR").filter(|s| !s.is_empty()) {
-        Some(path) => PathBuf::from(path),
-        None => portable_path()
-            .or_else(|| BaseDirs::new().map(|base| base.data_local_dir().join("NoteStackX")))
-            .ok_or("Could not locate your local data directory.")?,
-    };
+    let exe = std::env::current_exe().map_err(|_| "Cannot locate the editor executable.")?;
+    let path = profile(
+        &exe,
+        cfg!(feature = "portable"),
+        std::env::var_os("NSX_DATA_DIR"),
+    )?;
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(&path).map_err(|e| e.to_string())?;
+    builder.create(&path).map_err(|e| {
+        format!("Cannot create the recovery folder. Move the app to a writable folder. {e}")
+    })?;
+    if cfg!(feature = "portable") {
+        let metadata = path.symlink_metadata().map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        let redirected = std::os::windows::fs::MetadataExt::file_attributes(&metadata) & 0x400 != 0;
+        #[cfg(not(windows))]
+        let redirected = metadata.is_symlink();
+        if redirected {
+            return Err("Use a regular folder for portable recovery.".into());
+        }
+    }
     Ok(path)
 }
 
 #[derive(Debug)]
 #[must_use = "Hold the lock for as long as this process uses session storage."]
 pub struct SessionLock {
-    _file: File,
+    file: File,
+    dir: PathBuf,
+}
+
+impl SessionLock {
+    /// Keep the profile selected at startup. A missing USB drive must never
+    /// redirect the next checkpoint to another drive or the installed profile.
+    pub fn directory(&self) -> Result<&Path, String> {
+        let lost = "Recovery folder unavailable or changed. Save your notes separately and reconnect the original drive.";
+        let current =
+            same_file::Handle::from_path(self.dir.join("session.lock")).map_err(|_| lost)?;
+        let held = self
+            .file
+            .try_clone()
+            .and_then(same_file::Handle::from_file)
+            .map_err(|_| lost)?;
+        if current != held {
+            return Err(lost.into());
+        }
+        Ok(&self.dir)
+    }
+    pub fn restore(&self) -> Result<Option<Checkpoint>, String> {
+        let _guard = ACCESS.lock().map_err(|e| e.to_string())?;
+        newest(self.directory()?)
+    }
+    pub fn persist(&self, json: &str, encryption: Option<bool>) -> Result<(), String> {
+        let _guard = ACCESS.lock().map_err(|e| e.to_string())?;
+        write_session(self.directory()?, json, encryption)
+    }
+    pub fn clear(&self) -> Result<(), String> {
+        let _guard = ACCESS.lock().map_err(|e| e.to_string())?;
+        clear_dir(self.directory()?)
+    }
 }
 
 pub fn acquire_lock() -> Result<SessionLock, String> {
@@ -60,9 +116,14 @@ fn lock_in(dir: &Path) -> Result<Option<SessionLock>, String> {
         .create(true)
         .truncate(false)
         .open(dir.join("session.lock"))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            format!("Cannot open recovery. Use a writable folder or reconnect your drive. {e}")
+        })?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(SessionLock { _file: file })),
+        Ok(()) => Ok(Some(SessionLock {
+            file,
+            dir: dir.to_owned(),
+        })),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(std::fs::TryLockError::Error(e)) => Err(format!("Cannot lock recovery data. {e}")),
     }
@@ -269,6 +330,41 @@ fn clear_dir(dir: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn portable_follows_executable_and_preserves_marker_and_override() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        let exe = dir.join("Renamed.exe");
+        assert_eq!(
+            profile(&exe, true, None).unwrap(),
+            dir.join("NoteStackX-data")
+        );
+        assert_ne!(profile(&exe, false, None).unwrap(), dir.join(PORTABLE_DIR));
+        fs::write(dir.join("notestackx.portable"), []).unwrap();
+        assert_eq!(profile(&exe, false, None).unwrap(), dir.join(PORTABLE_DIR));
+        assert_eq!(
+            profile(&exe, true, Some(dir.join("isolated").into_os_string())).unwrap(),
+            dir.join("isolated")
+        );
+    }
+
+    #[test]
+    fn replaced_drive_cannot_redirect_session_writes_or_cleanup() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path().join("profile");
+        fs::create_dir(&dir).unwrap();
+        let lock = lock_in(&dir).unwrap().unwrap();
+        lock.persist("{}", None).unwrap();
+        assert_eq!(lock.restore().unwrap().unwrap().json, "{}");
+        fs::rename(dir.join("session.lock"), dir.join("disconnected.lock")).unwrap();
+        assert!(lock.persist("[]", None).is_err());
+        assert!(!dir.join("session.lock").exists());
+        let other = lock_in(&dir).unwrap().unwrap();
+        assert!(lock.persist("[]", None).is_err());
+        assert!(lock.clear().is_err());
+        assert_eq!(other.restore().unwrap().unwrap().json, "{}");
+    }
 
     #[cfg(windows)]
     #[test]

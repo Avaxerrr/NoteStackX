@@ -203,6 +203,9 @@ impl App {
                 12,
                 p.dim
             ));
+            if self.services.build() == nsx_application::updates::Build::Portable {
+                c = c.push(label("Portable recovery stays beside the app unless NSX_DATA_DIR is set. Leave encryption off to move drafts between Windows accounts.", 12, p.dim));
+            }
             if cfg!(windows) {
                 let status = if self.recovery_error {
                     "Protection status uncertain. Save your work and check recovery."

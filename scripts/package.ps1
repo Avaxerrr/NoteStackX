@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$Gpu, [switch]$CompactGpu)
+param([switch]$Gpu, [switch]$CompactGpu, [switch]$Portable)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 Push-Location -LiteralPath $root
@@ -7,6 +7,11 @@ try {
     $features = @()
     $name = 'NoteStackX'
     $options = @()
+    if ($Portable) {
+        if ($Gpu -or $CompactGpu) { throw 'Portable packages use the standard renderer.' }
+        $features = @('--features', 'portable')
+        $name = 'NoteStackX-Portable'
+    }
     if ($CompactGpu -and $Gpu) { throw 'Choose either -Gpu or -CompactGpu' }
     if ($CompactGpu -or $Gpu) {
         $features = @('--features', 'gpu')
@@ -30,7 +35,7 @@ try {
         Copy-Item -LiteralPath $binary -Destination $exe -Force
     }
     # Do not zip the output folder. It can contain portable user profiles.
-    $archive = Join-Path $output "$name-Windows-x64.zip"
+    $archive = Join-Path $output $(if ($Portable) { "$name.zip" } else { "$name-Windows-x64.zip" })
     # Stage only the published guides and notices in a fresh directory.
     $published = @(
         'GUIDE.md', 'EDITOR-TOOLS.md', 'FILE-OPTIONS.md', 'IMAGES.md',
@@ -42,7 +47,14 @@ try {
     foreach ($filename in $published) {
         Copy-Item -LiteralPath (Join-Path $root "docs/$filename") -Destination $guides.FullName
     }
-    $files = @($exe, (Join-Path $root 'README.md'), (Join-Path $root 'LICENSE'), $guides.FullName)
+    # Ship a readable offline index without the GitHub badges or screenshot dependencies.
+    $readme = Join-Path $staging 'README.md'
+    $public = Get-Content -LiteralPath (Join-Path $root 'README.md') -Raw
+    $start = $public.IndexOf('## Choose your download')
+    if ($start -lt 0) { throw 'Missing README download section' }
+    $offline = $public.Substring($start) -replace '(?m)^!\[.*?\]\(assets/.*?\)\r?\n', ''
+    [IO.File]::WriteAllText($readme, "# NoteStackX`n`n$offline")
+    $files = @($exe, $readme, (Join-Path $root 'LICENSE'), $guides.FullName)
     if ($Gpu) {
         $launcher = Join-Path $output 'NoteStackX-OpenGL.cmd'
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'NoteStackX-OpenGL.cmd') -Destination $launcher -Force

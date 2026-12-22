@@ -1,13 +1,11 @@
-NoteStackX v0.1.0 is the first public release for Windows x64.
+Upgrading from v0.1.0? Open Release history and download v0.1.1 manually once. The previous updater looks for the old filenames. Future releases use the new names.
 
-Run NoteStackX-Setup.exe for a per-user installation with shortcuts and Explorer integration. Choose which file types to register, then confirm your defaults in Windows Settings.
+Installed users can run NoteStackX-Installer.exe and choose Upgrade. Your existing recovery profile stays in place.
 
-For a portable copy with the guides, extract NoteStackX-Windows-x64.zip and launch NoteStackX.exe. The GPU and Compact editions are experimental alternatives.
+Portable users can run NoteStackX-Portable.exe from a writable folder, or extract NoteStackX-Portable.zip for offline guides too. Both use the same lightweight software renderer.
 
-Open files in tabs, pick up unsaved drafts after a restart and compare two documents side by side. Use Ctrl+S to save changes to the original file.
+Portable now saves drafts, preferences, personal words and history in NoteStackX-data beside the app. Close NoteStackX before moving the folder. Saved documents stay where you put them.
 
-Edit formatted Markdown directly, switch to Source or Split, or use Reading Mode. Rich notes support embedded pictures and paragraph styles. Code files have syntax highlighting.
+Existing marker-based portable profiles still work. If your old standalone copy used the Windows profile, save your open drafts first. See the portable guide for instructions on copying a profile. Windows account encryption limits recovery to the original account and keys.
 
-Check for updates in View → About & updates. Startup checks are off by default.
-
-These builds are unsigned. Windows may show a publisher warning. SHA256SUMS.txt lists checksums for the downloads.
+These builds are unsigned. SHA256SUMS.txt lists checksums for all three downloads.

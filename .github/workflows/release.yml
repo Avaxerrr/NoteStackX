@@ -26,7 +26,7 @@ jobs:
       - uses: ./.github/actions/setupweave
         with:
           revision: ${{ vars.SETUPWEAVE_REF }}
-      - name: Test and package all Windows x64 variants
+      - name: Test and package Windows x64 installer and portable edition
         shell: pwsh
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
@@ -61,4 +61,4 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --draft --title "NoteStackX $GITHUB_REF_NAME" \
-            --notes-file WHATS-NEW.md *.exe *.zip SHA256SUMS.txt
+            --notes-file WHATS-NEW.md NoteStackX-Installer.exe NoteStackX-Portable.exe NoteStackX-Portable.zip SHA256SUMS.txt

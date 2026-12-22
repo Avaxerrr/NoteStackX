@@ -5,6 +5,7 @@ edition = "2024"
 license.workspace = true
 
 [features]
+portable = ["nsx-infrastructure/portable"]
 compact-gpu = ["gpu"]
 gpu = ["nsx-ui/gpu"]
 

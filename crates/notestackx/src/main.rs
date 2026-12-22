@@ -46,10 +46,11 @@ impl Services for Backend {
         window: isize,
         accept: Box<dyn FnMut(Vec<PathBuf>) -> bool + Send>,
     ) -> Result<(), String> {
-        if self.session.is_none() {
-            return Err("A private window cannot receive launches.".into());
-        }
-        nsx_platform::instance::listen(&storage::data_dir()?, window, accept)
+        let session = self
+            .session
+            .as_ref()
+            .ok_or("A private window cannot receive launches.")?;
+        nsx_platform::instance::listen(session.directory()?, window, accept)
     }
 
     fn build(&self) -> nsx_application::updates::Build {
@@ -242,10 +243,10 @@ impl Services for Backend {
     }
 
     fn restore(&self) -> Result<Option<String>, String> {
-        if self.session.is_none() {
+        let Some(session) = &self.session else {
             return Ok(None);
-        }
-        let checkpoint = storage::restore_with_status()?;
+        };
+        let checkpoint = session.restore()?;
         self.degraded.store(
             checkpoint.as_ref().is_some_and(|c| c.degraded),
             Ordering::Relaxed,
@@ -262,10 +263,10 @@ impl Services for Backend {
     }
 
     fn persist(&self, json: &str) -> Result<(), String> {
-        if self.session.is_none() {
+        let Some(session) = &self.session else {
             return Ok(());
-        }
-        storage::persist(json)
+        };
+        session.persist(json, None)
     }
 
     fn recovery_encrypted(&self) -> bool {
@@ -273,20 +274,21 @@ impl Services for Backend {
     }
 
     fn persist_session(&self, json: &str, encrypted: bool) -> Result<(), String> {
-        if self.session.is_none() {
-            return Err("Cannot write recovery from a private window.".into());
-        }
-        storage::persist_session(json, encrypted)?;
+        let session = self
+            .session
+            .as_ref()
+            .ok_or("Cannot write recovery from a private window.")?;
+        session.persist(json, Some(encrypted))?;
         self.degraded.store(false, Ordering::Relaxed);
         self.encrypted.store(encrypted, Ordering::Relaxed);
         Ok(())
     }
 
     fn clear(&self) -> Result<(), String> {
-        if self.session.is_none() {
+        let Some(session) = &self.session else {
             return Ok(());
-        }
-        storage::clear()
+        };
+        session.clear()
     }
 
     fn export_rich(

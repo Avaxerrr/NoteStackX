@@ -26,7 +26,14 @@ fn main() -> std::io::Result<()> {
         res.set_icon_with_id(file.to_str().unwrap(), &id.to_string());
     }
     res.set("ProductName", "NoteStackX")
-        .set("FileDescription", "NoteStackX text editor")
+        .set(
+            "FileDescription",
+            if cfg!(feature = "portable") {
+                "NoteStackX Portable"
+            } else {
+                "NoteStackX text editor"
+            },
+        )
         .compile()
 }
 
