@@ -9,7 +9,7 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::{HSTRING, w},
+    core::HSTRING,
 };
 
 struct Registration(u32, Option<std::thread::JoinHandle<()>>);
@@ -63,8 +63,12 @@ fn listen(key: u32, notify: Box<dyn Fn() + Send>) -> Result<Registration, String
     Ok(Registration(tid, Some(worker)))
 }
 
-const CLASS: &str = r"Software\Classes\NoteStackX.Document";
-const EXTENSIONS: [&str; 4] = [".nsx", ".nsxd", ".txt", ".md"];
+// Keep these ProgIDs and negative icon resource IDs aligned with the installer.
+const TYPES: [(&str, u16, &[&str]); 3] = [
+    ("NoteStackX.Document", 2, &[".txt"]),
+    ("NoteStackX.Document.3", 3, &[".md"]),
+    ("NoteStackX.Document.4", 4, &[".nsx", ".nsxd"]),
+];
 
 fn command(exe: &std::path::Path) -> Result<String, String> {
     let path = exe
@@ -93,56 +97,84 @@ fn set_string(root: HKEY, key: &str, data: &str) -> windows::core::Result<()> {
 }
 
 fn register(root: HKEY, enable: bool, cmd: &str) -> Result<(), String> {
-    let open = format!(r"{CLASS}\shell\open\command");
-    let mut current = vec![0u16; 65536];
-    let mut len = (current.len() * 2) as u32;
-    // SAFETY: registry calls only access our named per-user entries. Buffers,
-    // key names and values stay alive until their synchronous calls return.
-    unsafe {
-        let result = RegGetValueW(
-            root,
-            &HSTRING::from(&open),
-            None,
-            RRF_RT_REG_SZ,
-            None,
-            Some(current.as_mut_ptr().cast()),
-            Some(&mut len),
-        );
-        if result == ERROR_SUCCESS {
-            if String::from_utf16_lossy(&current[..(len as usize / 2).saturating_sub(1)]) != cmd {
-                return Err(
-                    "Another copy owns these associations. Remove them from that copy first."
-                        .into(),
-                );
+    let mut owned = Vec::new();
+    // Check every class before changing any of them.
+    for (name, id, extensions) in TYPES {
+        let class = format!(r"Software\Classes\{name}");
+        let open = format!(r"{class}\shell\open\command");
+        let mut current = vec![0u16; 65536];
+        let mut len = (current.len() * 2) as u32;
+        // SAFETY: registry calls only access our named per-user entries. Buffers,
+        // key names and values stay alive until their synchronous calls return.
+        unsafe {
+            let result = RegGetValueW(
+                root,
+                &HSTRING::from(&open),
+                None,
+                RRF_RT_REG_SZ,
+                None,
+                Some(current.as_mut_ptr().cast()),
+                Some(&mut len),
+            );
+            if result == ERROR_SUCCESS {
+                if String::from_utf16_lossy(&current[..(len as usize / 2).saturating_sub(1)]) != cmd
+                {
+                    return Err(
+                        "Another copy owns these associations. Remove them from that copy first."
+                            .into(),
+                    );
+                }
+            } else if result != ERROR_FILE_NOT_FOUND {
+                return Err("Cannot read the existing Open with registration.".into());
+            } else if !enable {
+                continue;
             }
-        } else if result != ERROR_FILE_NOT_FOUND {
-            return Err("Cannot read the existing Open with registration.".into());
-        } else if !enable {
-            return Ok(());
+            owned.push((name, id, extensions, class, open));
         }
-        if enable {
-            set_string(root, CLASS, "NoteStackX document").map_err(|e| e.to_string())?;
-            set_string(root, &open, cmd).map_err(|e| e.to_string())?;
-        }
-        for ext in EXTENSIONS {
-            let key = HSTRING::from(format!(r"Software\Classes\{ext}\OpenWithProgids"));
-            let name = w!("NoteStackX.Document");
-            let status = if enable {
-                RegSetKeyValueW(root, &key, name, REG_NONE.0, None, 0)
-            } else {
-                RegDeleteKeyValueW(root, &key, name)
-            };
-            if status != ERROR_SUCCESS && (enable || status != ERROR_FILE_NOT_FOUND) {
-                return Err(format!(
-                    "Could not update the Open with entry for {ext}. Retry to finish."
-                ));
+    }
+    for (name, id, extensions, class, open) in owned {
+        // SAFETY: synchronous writes below use only the preflighted per-user classes.
+        unsafe {
+            if enable {
+                set_string(root, &class, "NoteStackX document").map_err(|e| e.to_string())?;
+                set_string(root, &open, cmd).map_err(|e| e.to_string())?;
+                let exe = cmd.strip_suffix(" -- \"%1\"").unwrap_or(cmd);
+                set_string(
+                    root,
+                    &format!(r"{class}\DefaultIcon"),
+                    &format!("{exe},-{id}"),
+                )
+                .map_err(|e| e.to_string())?;
             }
-        }
-        if !enable {
-            for suffix in [r"\shell\open\command", r"\shell\open", r"\shell", ""] {
-                let result = RegDeleteKeyW(root, &HSTRING::from(format!("{CLASS}{suffix}")));
-                if result != ERROR_FILE_NOT_FOUND {
-                    result.ok().map_err(|e| e.to_string())?;
+            // Earlier portable builds advertised all four types under the text class.
+            let legacy = [".txt", ".md", ".nsx", ".nsxd"];
+            for &ext in if id == 2 { &legacy[..] } else { extensions } {
+                let key = HSTRING::from(format!(r"Software\Classes\{ext}\OpenWithProgids"));
+                let name = HSTRING::from(name);
+                let add = enable && extensions.contains(&ext);
+                let status = if add {
+                    RegSetKeyValueW(root, &key, &name, REG_NONE.0, None, 0)
+                } else {
+                    RegDeleteKeyValueW(root, &key, &name)
+                };
+                if status != ERROR_SUCCESS && (add || status != ERROR_FILE_NOT_FOUND) {
+                    return Err(format!(
+                        "Could not update the Open with entry for {ext}. Retry to finish."
+                    ));
+                }
+            }
+            if !enable {
+                for suffix in [
+                    r"\DefaultIcon",
+                    r"\shell\open\command",
+                    r"\shell\open",
+                    r"\shell",
+                    "",
+                ] {
+                    let result = RegDeleteKeyW(root, &HSTRING::from(format!("{class}{suffix}")));
+                    if result != ERROR_FILE_NOT_FOUND {
+                        result.ok().map_err(|e| e.to_string())?;
+                    }
                 }
             }
         }

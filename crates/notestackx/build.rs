@@ -4,9 +4,34 @@
 mod logo;
 
 #[cfg(windows)]
+mod documents;
+
+#[cfg(windows)]
 fn main() -> std::io::Result<()> {
     use std::{env, fs, path::PathBuf};
+    println!("cargo:rerun-if-changed=documents.rs");
     println!("cargo:rerun-if-changed=../../assets/logo.rs");
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let mut res = winresource::WindowsResource::new();
+    for (id, name) in [
+        (1, "NoteStackX"),
+        (2, "Text"),
+        (3, "Markdown"),
+        (4, "Note"),
+        (5, "Code"),
+        (6, "Config"),
+    ] {
+        let file = out.join(format!("{name}.ico"));
+        fs::write(&file, icon(id))?;
+        res.set_icon_with_id(file.to_str().unwrap(), &id.to_string());
+    }
+    res.set("ProductName", "NoteStackX")
+        .set("FileDescription", "NoteStackX text editor")
+        .compile()
+}
+
+#[cfg(windows)]
+fn icon(id: u8) -> Vec<u8> {
     let sizes = [16u32, 24, 32, 48, 64, 128];
     let mut ico = vec![0, 0, 1, 0, sizes.len() as u8, 0];
     let mut images = vec![];
@@ -20,7 +45,12 @@ fn main() -> std::io::Result<()> {
         for field in [40, size, 2 * size, 0x00200001, 0, bytes, 0, 0, 0, 0] {
             images.extend(field.to_le_bytes());
         }
-        for row in logo::rgba(size).chunks_exact(size as usize * 4).rev() {
+        let rgba = if id == 1 {
+            logo::rgba(size)
+        } else {
+            documents::rgba(size, id)
+        };
+        for row in rgba.chunks_exact(size as usize * 4).rev() {
             for pixel in row.as_chunks::<4>().0 {
                 images.extend([pixel[2], pixel[1], pixel[0], pixel[3]]);
             }
@@ -28,13 +58,7 @@ fn main() -> std::io::Result<()> {
         images.resize(images.len() + mask as usize, 0);
     }
     ico.extend(images);
-    let file = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("NoteStackX.ico");
-    fs::write(&file, ico)?;
-    winresource::WindowsResource::new()
-        .set("ProductName", "NoteStackX")
-        .set("FileDescription", "NoteStackX text editor")
-        .set_icon(file.to_str().unwrap())
-        .compile()
+    ico
 }
 #[cfg(not(windows))]
 fn main() {}

@@ -19,6 +19,7 @@ try {
         & ./scripts/package.ps1 -Gpu
         & ./scripts/package.ps1 -CompactGpu
         & ./scripts/package.ps1
+        & ./installer/build-notestackx.ps1
     }
     $names = @('NoteStackX','NoteStackX-GPU','NoteStackX-Compact')
     $assets = Join-Path $root 'target/release-assets'
@@ -52,8 +53,14 @@ try {
         "$hash  $($exe.Name)"
         "$((Get-FileHash -Algorithm SHA256 -LiteralPath $zip.FullName).Hash.ToLowerInvariant())  $($zip.Name)"
     }
+    $setup = Get-Item -LiteralPath 'installer/dist/NoteStackX-Setup.exe'
+    if ($setup.VersionInfo.ProductName -cne 'NoteStackX' -or $setup.VersionInfo.ProductVersion -cne $version -or $setup.Length -gt 64MB) {
+        throw 'Unexpected setup metadata'
+    }
+    $checksums += "$((Get-FileHash -Algorithm SHA256 -LiteralPath $setup.FullName).Hash.ToLowerInvariant())  $($setup.Name)"
     if (!$VerifyOnly) {
         New-Item -ItemType Directory -Path $assets | Out-Null
+        Copy-Item -LiteralPath $setup.FullName -Destination $assets
         foreach ($name in $names) {
             Copy-Item -LiteralPath "dist/$name.exe","dist/$name-Windows-x64.zip" -Destination $assets
         }

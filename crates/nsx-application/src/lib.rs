@@ -38,6 +38,15 @@ pub struct Spelling {
 /// Outgoing ports. Implementations are selected in the executable.
 /// Blocking operations must be dispatched off the event loop.
 pub trait Services: Send + Sync + 'static {
+    /// Attach a non-blocking launch receiver on the owning window's UI thread.
+    /// The callback returns true only when the application accepts the request.
+    fn listen_launches(
+        &self,
+        _window: isize,
+        _accept: Box<dyn FnMut(Vec<PathBuf>) -> bool + Send>,
+    ) -> Result<(), String> {
+        Ok(())
+    }
     fn build(&self) -> updates::Build {
         updates::Build::Standard
     }

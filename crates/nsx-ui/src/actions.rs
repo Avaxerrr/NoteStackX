@@ -37,6 +37,7 @@ impl App {
                 | Msg::Desktop(_)
         );
         let task = self.dispatch(msg);
+        let task = self.resume_launches(task);
         self.reconcile_panes(before);
         self.sync_visual();
         if spelling && let Some(v) = &mut self.visual {

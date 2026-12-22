@@ -5,7 +5,7 @@ use iced::{
     Center, Fill,
     widget::{button, column, container, progress_bar, row, text},
 };
-use nsx_application::updates::{Download, Link, Release, VERSION};
+use nsx_application::updates::{Build, Download, Link, Release, VERSION};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Default)]
@@ -157,7 +157,11 @@ impl App {
             Applied(id, result) if id == state.request && state.applying() => match result {
                 Ok(version) => {
                     state.phase = Phase::Applied(version);
-                    self.tell("Update installed. Close and reopen NoteStackX.");
+                    self.tell(if service.build() == Build::Installed {
+                        "Setup opened. Close NoteStackX and continue in Setup."
+                    } else {
+                        "Update installed. Close and reopen NoteStackX."
+                    });
                 }
                 Err(e) => {
                     state.phase = Phase::Idle;
@@ -262,12 +266,24 @@ impl App {
                     ))
                     .push(progress_bar(0.0..=100., pct).girth(5));
             }
+            Phase::Ready(r, _) if r.build == Build::Installed => {
+                content=content.push(label(format!("Setup {} verified",r.version),15,p.good))
+                    .push(label("Open setup, close NoteStackX normally, then choose Upgrade in the setup window.",13,p.dim))
+                    .push(row![pill(p,"Open setup",msg(Apply),true),pill(p,"Discard",msg(Discard),false)].spacing(6));
+            }
             Phase::Ready(r, _) => {
                 content=content.push(label(format!("Version {} downloaded", r.version),15,p.good))
                     .push(label("SHA-256 matches GitHub. Applying replaces this executable and keeps a backup beside it. Reopen the app to use the update.",13,p.dim))
                     .push(row![pill(p,"Apply update",msg(Apply),true),pill(p,"Discard",msg(Discard),false)].spacing(6));
             }
             Phase::Applying => content = content.push(label("Applying update…", 14, p.ink)),
+            Phase::Applied(_) if self.services.build() == Build::Installed => {
+                content = content.push(label(
+                    "Close NoteStackX and finish the upgrade in Setup.",
+                    14,
+                    p.ink,
+                ));
+            }
             Phase::Applied(v) => {
                 content = content.push(label(
                     format!("Version {v} installed. Close and reopen NoteStackX to start it."),

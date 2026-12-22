@@ -5,11 +5,13 @@ use iced::{
     Center, Fill,
     widget::{button, column, container, row},
 };
+mod launches;
 mod print;
 pub(super) use print::Preview;
 
 #[derive(Default)]
 pub(super) struct State {
+    launches: launches::Launches,
     pub dictionary: bool,
     pub collapsed: std::collections::BTreeSet<Group>,
     query: String,
@@ -23,6 +25,10 @@ pub(super) struct State {
 
 #[derive(Clone, Debug)]
 pub(super) enum Action {
+    #[cfg(windows)]
+    Listening(Result<(), String>),
+    #[cfg(any(windows, test))]
+    Launch(Vec<PathBuf>),
     Follow,
     Tone(iced::theme::Mode),
     Accent(u8),
@@ -72,6 +78,10 @@ impl App {
     }
     pub(super) fn start_desktop(&mut self) -> Task<Msg> {
         let mut tasks = vec![];
+        #[cfg(windows)]
+        if !self.private {
+            tasks.push(self.listen_launches());
+        }
         if self.prefs.follow_system {
             tasks.push(iced::system::theme().map(tone));
         }
@@ -119,6 +129,12 @@ impl App {
     pub(super) fn desktop_action(&mut self, a: Action) -> Task<Msg> {
         use Action::*;
         match a {
+            #[cfg(windows)]
+            Listening(Err(error)) => self.tell(error),
+            #[cfg(windows)]
+            Listening(Ok(())) => {}
+            #[cfg(any(windows, test))]
+            Launch(paths) => return self.receive_launch(paths),
             Tone(mode) => {
                 if self.prefs.follow_system && mode != iced::theme::Mode::None {
                     self.prefs.dark = mode == iced::theme::Mode::Dark;
@@ -189,8 +205,7 @@ impl App {
                 if self.desktop.listener.is_none() {
                     return Task::none();
                 }
-                let raise = window::oldest()
-                    .and_then(|id| window::minimize(id, false).chain(window::gain_focus(id)));
+                let raise = Self::raise_window();
                 if self.prompt.is_some() || self.desktop.preview.is_some() {
                     return raise;
                 }
@@ -236,11 +251,25 @@ impl App {
             ]
             .spacing(8);
             content = content
-                .push(toggle(p, "Quick note  ·  Ctrl+Alt+N", self.prefs.quick_note, Msg::Desktop(Shortcut)))
-                .push(label("While running, open a new tab from any app.", 12, p.dim))
-                .push(label("Explorer · Open with", 14, p.ink))
-                .push(label("Register this copy for .txt, .md, .nsx and .nsxd. You choose the default in Windows.", 12, p.dim))
-                .push(actions);
+                .push(toggle(
+                    p,
+                    "Quick note  ·  Ctrl+Alt+N",
+                    self.prefs.quick_note,
+                    Msg::Desktop(Shortcut),
+                ))
+                .push(label(
+                    "While running, open a new tab from any app.",
+                    12,
+                    p.dim,
+                ))
+                .push(label("Explorer · Open with", 14, p.ink));
+            if self.services.build() == nsx_application::updates::Build::Installed {
+                content = content.push(label("Run NoteStackX Setup again to change registration. Choose defaults in Windows Settings → Apps → Default apps.", 12, p.dim));
+            } else {
+                content = content
+                    .push(label("Register this copy for .txt, .md, .nsx and .nsxd. You choose the default in Windows.", 12, p.dim))
+                    .push(actions);
+            }
         }
         content.into()
     }

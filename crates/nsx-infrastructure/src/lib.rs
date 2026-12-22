@@ -11,5 +11,5 @@ pub use disk::DiskProbe;
 pub use documents::{Encoding, Ending, Loaded, Stamp, changed, load, save};
 pub use recovery::{
     Checkpoint, SessionLock, acquire_lock, clear, data_dir, persist, persist_session, restore,
-    restore_with_status,
+    restore_with_status, try_acquire_lock,
 };

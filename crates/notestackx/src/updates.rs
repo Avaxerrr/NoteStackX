@@ -15,13 +15,25 @@ const INVALID: &str = "Update verification failed. Nothing was installed.";
 const UNSUPPORTED: &str = "Use the Windows x64 download from Release history for this build.";
 
 pub fn build() -> Build {
+    static BUILD: std::sync::OnceLock<Build> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(detect_build)
+}
+fn detect_build() -> Build {
     if cfg!(feature = "compact-gpu") {
         Build::Compact
     } else if cfg!(feature = "gpu") {
         Build::Gpu
+    } else if std::env::current_exe().is_ok_and(|path| managed(&path)) {
+        Build::Installed
     } else {
         Build::Standard
     }
+}
+fn managed(target: &Path) -> bool {
+    target.parent().is_some_and(|dir| {
+        let state = dir.join(".setup");
+        state.join("receipt.json").is_file() || state.join("maintenance.exe").is_file()
+    })
 }
 pub fn open(link: Link) -> Result<(), String> {
     open::that(link.url()).map_err(|_| "Could not open the default browser.".into())
@@ -69,23 +81,37 @@ pub fn download(release: &Release, progress: &AtomicU64) -> Result<Download, Str
     }
     let asset = release.asset.as_ref().ok_or(INVALID)?;
     let target = std::env::current_exe().map_err(|_| DISK)?;
+    let installed = release.build == Build::Installed;
+    let exe_name = if installed {
+        Build::Standard.filename()
+    } else {
+        build().filename()
+    };
     if !target
         .file_name()
-        .is_some_and(|n| n.eq_ignore_ascii_case(build().filename()))
+        .is_some_and(|n| n.eq_ignore_ascii_case(exe_name))
     {
         return Err(UNSUPPORTED.into());
     }
     crate::pictures::check_local(&target)?;
     let original = hash(&mut File::open(&target).map_err(|_| DISK)?).map_err(|_| DISK)?;
+    let folder = if installed {
+        std::env::temp_dir()
+    } else {
+        target.parent().ok_or(DISK)?.to_owned()
+    };
+    crate::pictures::check_local(&folder)?;
     let mut stage = tempfile::Builder::new()
         .prefix(".nsx-update-")
-        .tempfile_in(target.parent().ok_or(DISK)?)
+        .suffix(if installed { ".exe" } else { "" })
+        .tempfile_in(folder)
         .map_err(|_| DISK)?;
     let file = stage.as_file_mut();
     transport::fetch(Some(asset.id), file, asset.size, progress)?;
     file.sync_all().map_err(|_| DISK)?;
     verify(file, asset)?;
     Ok(Arc::new(Package {
+        installed,
         target,
         original,
         asset: asset.clone(),
@@ -93,6 +119,7 @@ pub fn download(release: &Release, progress: &AtomicU64) -> Result<Download, Str
     }))
 }
 struct Package {
+    installed: bool,
     target: PathBuf,
     original: String,
     asset: Asset,
@@ -116,6 +143,18 @@ impl Prepared for Package {
             &mut File::open(&self.stage).map_err(|_| INVALID)?,
             &self.asset,
         )?;
+        if self.installed {
+            let dir = self.target.parent().ok_or(DISK)?;
+            std::process::Command::new(&self.stage)
+                .args(["upgrade", "--interactive", "--dir"])
+                .arg(dir)
+                .spawn()
+                .map_err(|_| "Could not start the verified setup. Use Release history.")?;
+            return Ok(());
+        }
+        if managed(&self.target) {
+            return Err("Installation changed. Restart NoteStackX before updating.".into());
+        }
         replace(&self.target, &self.stage, |from, to| {
             fs::hard_link(from, to)
         })
@@ -155,6 +194,16 @@ fn replace(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn maintenance_marker_keeps_managed_builds_out_of_portable_updates() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("NoteStackX.exe");
+        assert!(!managed(&exe));
+        let state = d.path().join(".setup");
+        fs::create_dir(&state).unwrap();
+        fs::write(state.join("receipt.json"), "{}").unwrap();
+        assert!(managed(&exe));
+    }
     #[test]
     fn verified_update_preserves_original_and_rolls_back_failures() {
         let d = tempfile::tempdir().unwrap();
@@ -235,6 +284,7 @@ mod tests {
         };
         drop(file);
         let package = Package {
+            installed: false,
             target: copy.clone(),
             original: digest,
             asset,

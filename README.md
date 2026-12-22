@@ -4,6 +4,10 @@ NoteStackX is a Windows desktop text editor built with Rust and Iced. It starts 
 
 ## Start here
 
+For a per-user installation on Windows x64, run **NoteStackX-Setup.exe**. Choose your shortcuts and [file types for Explorer](docs/GUIDE.md#choose-file-types), then select **Install**. You can also extract the portable ZIP. The GPU and Compact builds are portable.
+
+On Windows, launching NoteStackX again brings the existing window forward. Files open in that window as tabs. Reopening a file selects its tab and keeps unsaved edits. Use `--private` for a separate window without session recovery.
+
 Launch **NoteStackX.exe**. In a source checkout the packaged executable is under `dist`. To open an existing file, use **Ctrl+O**, drop it onto the window, or pass its path as an argument. Try **Ctrl+Shift+N** for a Markdown tab and choose **Split** to see edits rendered beside the source.
 
 Press **Ctrl+Shift+P** to search commands. Use **Ctrl+Shift+O** to jump to a heading or symbol. With two documents open, choose **View → Compare tabs** and switch sides with **F6**. **Ctrl+Shift+H** opens recent files and local version history.

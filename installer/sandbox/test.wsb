@@ -1,0 +1,6 @@
+<Configuration>
+  <Networking>Disable</Networking>
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <VGpu>Disable</VGpu>
+  <MemoryInMB>4096</MemoryInMB>
+</Configuration>

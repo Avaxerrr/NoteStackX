@@ -95,6 +95,46 @@ fn file(name: &str) -> FileInfo {
 }
 
 #[test]
+fn launch_reuses_the_dirty_buffer_and_preserves_undo_through_a_prompt() {
+    let mut app = boot(None, false);
+    let path = PathBuf::from("launch-fixture.txt");
+    app.tab_mut().file = Some(file("launch-fixture.txt"));
+    let first = app.tab().id;
+    paste(&mut app, "unsaved");
+    send(&mut app, Msg::New(false));
+    let second = app.tab().id;
+    let launch = |paths| Msg::Desktop(desktop::Action::Launch(paths));
+    send(&mut app, launch(vec![]));
+    assert_eq!(app.tab().id, second);
+    app.prompt = Some(Prompt::Problem("test".into()));
+    send(&mut app, launch(vec![path.clone(), path]));
+    assert_eq!(app.tab().id, second);
+    assert!(app.prompt.is_some());
+    send(&mut app, Msg::Dismiss);
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.tab().id, first);
+    assert_eq!(app.tab().source(), "unsaved");
+    send(&mut app, Msg::Undo(false));
+    assert!(app.tab().buffer.is_empty());
+}
+
+#[test]
+fn private_and_closing_windows_do_not_accept_launches() {
+    for private in [true, false] {
+        let mut app = boot(None, private);
+        app.tab_mut().file = Some(file("first.txt"));
+        send(&mut app, Msg::New(false));
+        let second = app.tab().id;
+        app.quitting = !private;
+        send(
+            &mut app,
+            Msg::Desktop(desktop::Action::Launch(vec!["first.txt".into()])),
+        );
+        assert_eq!(app.tab().id, second);
+    }
+}
+
+#[test]
 fn multiline_paste_and_selection_replacement_are_undoable() {
     let mut app = boot(None, false);
     paste(&mut app, "λ\r\n猫");

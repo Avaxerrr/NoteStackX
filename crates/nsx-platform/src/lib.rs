@@ -1,6 +1,8 @@
 #[cfg(windows)]
 mod drives;
 #[cfg(windows)]
+pub mod instance;
+#[cfg(windows)]
 pub use drives::local_drive;
 pub mod protection;
 use std::ops::Range;

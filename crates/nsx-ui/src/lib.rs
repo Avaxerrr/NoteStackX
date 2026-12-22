@@ -41,6 +41,17 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub fn offer_private_window(error: &str) -> bool {
+    rfd::MessageDialog::new()
+        .set_title("NoteStackX")
+        .set_description(format!(
+            "{error}\n\nOpen a separate private window without session recovery?"
+        ))
+        .set_buttons(rfd::MessageButtons::YesNo)
+        .show()
+        == rfd::MessageDialogResult::Yes
+}
+
 pub fn run(services: Arc<dyn Services>, paths: Vec<PathBuf>, private: bool) {
     let result = iced::application(
         move || App::boot(services.clone(), paths.clone(), private),
@@ -424,7 +435,10 @@ impl App {
                 "Recovery copies need attention. Check restored drafts and protection status.",
             );
         }
-        let task = if paths.is_empty() {
+        let task = if !paths.is_empty() && app.prompt.is_some() {
+            app.defer_paths(paths);
+            Task::none()
+        } else if paths.is_empty() {
             focus_editor()
         } else {
             app.update(Msg::Paths(paths))

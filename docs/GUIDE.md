@@ -1,5 +1,23 @@
 # Using NoteStackX
 
+## Install on Windows
+
+Run **NoteStackX-Setup.exe** for the standard Windows x64 edition. Setup works offline and installs for your account. The default folder is `%LOCALAPPDATA%\Programs\NoteStackX`. Pick a dedicated folder and choose your shortcuts. If a portable copy already owns the Open with entry, remove the registration in that copy first or turn off registration during setup.
+
+### Choose file types
+
+1. Leave **Add NoteStackX to “Open with”** checked to register the editor for `.txt`, `.md`, `.nsx` and `.nsxd`. Clear it to skip registration.
+2. Select **File types** to customize the list. Check a group to select all its extensions or click the group name to expand it and choose individual types. A dash means some types are selected. Choose **Apply** to return to setup.
+3. To make NoteStackX your default editor, check **Open Windows Settings after setup to choose defaults** and select **Install**. In Windows, confirm NoteStackX for the extensions you want. You can also use **Choose defaults for NoteStackX** on the completion page. Setup leaves existing defaults unchanged.
+
+When NoteStackX is your default, Explorer can show a lined page for plain text, a blue Markdown mark for `.md` and `.markdown`, a violet NoteStackX mark for `.nsx` and `.nsxd`, teal code brackets for programming files such as `.py`, and an orange gear for configuration files such as `.json` and `.env`. Windows may keep the previous icon for an existing default. In that case, reselect NoteStackX for that extension in **Default apps**.
+
+### Repair or remove
+
+Close the installed editor before upgrading, repairing or uninstalling. Reopen the same setup package to repair managed files or change shortcuts and registered file types. Upgrades retain your selections for supported extensions. Repair replaces modified application files. Keep your own notes outside the program folder. To remove NoteStackX, use **Windows Settings → Apps → Installed apps → NoteStackX → Uninstall**. Setup leaves your notes, recovery profile and preferences in place. A Windows-locked maintenance copy may remain in the per-user setup cache until the next setup run.
+
+## Portable builds
+
 For low memory use, start **NoteStackX.exe**. It scrolls the side panels using the software renderer. The experimental **NoteStackX-GPU.exe** can make large redraws faster. Both use the same documents and session. Close one before starting the other to resume the same tabs. You can also use `--private` to try a separate session.
 
 To try OpenGL on Windows, run **NoteStackX-OpenGL.cmd** from the extracted GPU package. Keep it beside **NoteStackX-GPU.exe**. It starts the same editor with an OpenGL preference for that launch and allows software fallback. Start the executable directly to return to automatic selection.
@@ -9,6 +27,10 @@ To try OpenGL on Windows, run **NoteStackX-OpenGL.cmd** from the extracted GPU p
 ## About and updates
 
 Open **View → About & updates** or choose **About & updates** at the bottom of Settings. Check the installed version and build, read [what’s new](WHATS-NEW.md), or open the GitHub repository, release history, developer profile or issue tracker in your browser.
+
+**Installed edition.** Check for updates and download the matching setup package. Choose **Open setup**, close the editor normally to finish saving drafts, then choose **Upgrade** in the setup window. If the setup download is missing, use Release history. Avoid copying a portable executable over an installation.
+
+**Portable editions**
 
 1. Choose **Check for updates** to look for a newer stable release on GitHub. The app checks public releases without signing in. If the repository is private or unavailable, open **Release history** in your browser.
 2. Review the release notes and choose **Download**. The Windows x64 updater selects the matching Standard, GPU or Compact GPU executable. Keep the packaged executable’s original name in a writable local folder. If the right download or its SHA-256 digest is missing, use **Release history** instead.
@@ -46,7 +68,7 @@ Click the encoding and line endings beside the language in the bottom bar, such 
 Open **Settings** with Ctrl+, and click a section heading to collapse or expand it. In **Appearance**, choose **System** to follow the OS, or select **Light** or **Dark**. The square **App** swatches set the window and editor colors. The round **Accent** swatches set highlights, switches and buttons. A checkmark shows each choice. Neither setting changes saved text.
 
 - **Quick note** reserves **Ctrl+Alt+N** while this app is running. It brings the window forward and creates a plain note. If a prompt or print preview is open, finish it first. Another application using the shortcut can prevent activation. Turn off Quick note to release it.
-- **Explorer · Open with** registers this copy of the executable for `.txt`, `.md`, `.nsx` and `.nsxd` in your Windows account. Choose the default app yourself through Windows. Use **Remove** before moving the executable or switching to a different registered build.
+- **Explorer · Open with** registers a portable copy for `.txt`, `.md`, `.nsx` and `.nsxd` in your Windows account. Choose the default app yourself through Windows. Use **Remove** before moving the executable or switching to a different registered build. Installed copies manage registration through Setup.
 
 ## Printing
 
@@ -74,8 +96,10 @@ The active file is checked in the background about every three seconds. For file
 
 ### Launch options
 
+- On Windows, launching again restores the existing window for that profile, including when minimized. Opening a file from Explorer adds a tab or selects the existing tab without reloading your draft. If a prompt or print preview is open, finish it first. Switching builds requires closing the running build.
 - `NoteStackX.exe "C:\Notes\Plan.md" "C:\Notes\Tasks.txt"` opens files in tabs.
-- `NoteStackX.exe --private` skips session reads and writes. Explicit file saves still work. An additional process that cannot lock the regular profile also runs privately. Check the **Private** indicator.
+- `NoteStackX.exe --private` opens a separate window that skips session reads and writes. Explicit file saves still work. Private windows never receive launches from Explorer.
+- If the regular window cannot accept a launch, Windows builds offer to open a private window. Choose **No** to cancel and try again. Older builds need a restart to enable this feature. The temporary `window-v1.bin` file in the profile identifies the running window and contains no document paths or text.
 - For a portable folder, put an empty file named `notestackx.portable` alongside the executable in a writable folder. Session files go in `NoteStackX-data` there. Moving the folder does not move documents saved elsewhere. Remove the marker to return to the regular profile.
 - A process-level `NSX_DATA_DIR` overrides these default locations. Use this for isolated testing.
 

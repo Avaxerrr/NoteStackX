@@ -40,6 +40,18 @@ fn file_info(path: &Path, encoding: Encoding, ending: Ending, stamp: Stamp) -> F
 }
 
 impl Services for Backend {
+    #[cfg(windows)]
+    fn listen_launches(
+        &self,
+        window: isize,
+        accept: Box<dyn FnMut(Vec<PathBuf>) -> bool + Send>,
+    ) -> Result<(), String> {
+        if self.session.is_none() {
+            return Err("A private window cannot receive launches.".into());
+        }
+        nsx_platform::instance::listen(&storage::data_dir()?, window, accept)
+    }
+
     fn build(&self) -> nsx_application::updates::Build {
         updates::build()
     }
@@ -323,17 +335,48 @@ fn arguments(args: impl IntoIterator<Item = OsString>) -> (bool, Vec<PathBuf>) {
     (private, paths)
 }
 
+#[cfg(windows)]
+fn launch(paths: &[PathBuf]) -> Result<Option<SessionLock>, String> {
+    use std::time::{Duration, Instant};
+    let dir = storage::data_dir()?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(lock) = storage::try_acquire_lock()? {
+            return Ok(Some(lock));
+        }
+        if nsx_platform::instance::forward(&dir, paths)? {
+            return Ok(None);
+        }
+        if Instant::now() >= deadline {
+            return Err("Another window owns this session but isn't accepting files. If you just updated, restart that window.".into());
+        }
+        // Only the short-lived launcher waits. The owner may be restoring
+        // drafts or completing its final checkpoint during simultaneous opens.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn main() {
     let (private, paths) = arguments(std::env::args_os().skip(1));
     // The next launch may restore this session from a different working directory.
     let paths = paths
         .into_iter()
         .map(|path| std::path::absolute(&path).unwrap_or(path))
-        .collect();
+        .collect::<Vec<_>>();
     let session = if private {
         None
     } else {
-        storage::acquire_lock().ok()
+        #[cfg(windows)]
+        match launch(&paths) {
+            Ok(Some(lock)) => Some(lock),
+            Ok(None) => return,
+            Err(error) if nsx_ui::offer_private_window(&error) => None,
+            Err(_) => return,
+        }
+        #[cfg(not(windows))]
+        {
+            storage::acquire_lock().ok()
+        }
     };
     let backend = Arc::new(Backend {
         session,

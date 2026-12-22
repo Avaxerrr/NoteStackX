@@ -1,0 +1,23 @@
+schema_version = 1
+
+[app]
+id = "com.example.myapp"
+name = "MyApp"
+publisher = "Example"
+version = "1.0.0"
+executable = "MyApp.exe"
+
+[shortcuts]
+start_menu = true
+desktop = false
+
+[associations]
+argument_separator = false
+enabled = false
+extensions = []
+
+[appearance]
+accent = "#b9a8ff"
+
+[payload]
+files = ["MyApp.exe"]

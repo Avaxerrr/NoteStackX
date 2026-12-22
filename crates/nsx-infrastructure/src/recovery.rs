@@ -45,10 +45,15 @@ pub struct SessionLock {
 }
 
 pub fn acquire_lock() -> Result<SessionLock, String> {
+    try_acquire_lock()?.ok_or_else(|| "Another NoteStackX window is using recovery data.".into())
+}
+
+/// Only a competing owner should trigger inter-process activation.
+pub fn try_acquire_lock() -> Result<Option<SessionLock>, String> {
     lock_in(&data_dir()?)
 }
 
-fn lock_in(dir: &Path) -> Result<SessionLock, String> {
+fn lock_in(dir: &Path) -> Result<Option<SessionLock>, String> {
     let file = File::options()
         .read(true)
         .write(true)
@@ -56,10 +61,11 @@ fn lock_in(dir: &Path) -> Result<SessionLock, String> {
         .truncate(false)
         .open(dir.join("session.lock"))
         .map_err(|e| e.to_string())?;
-    file.try_lock().map_err(|e| {
-        format!("Cannot lock recovery data. Another NoteStackX window may be using it. {e}")
-    })?;
-    Ok(SessionLock { _file: file })
+    match file.try_lock() {
+        Ok(()) => Ok(Some(SessionLock { _file: file })),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(e)) => Err(format!("Cannot lock recovery data. {e}")),
+    }
 }
 
 pub struct Checkpoint {
@@ -323,10 +329,11 @@ mod tests {
     #[test]
     fn lock_excludes_another_owner_and_releases_on_drop() {
         let dir = tempdir().unwrap();
-        let lock = lock_in(dir.path()).unwrap();
-        assert!(lock_in(dir.path()).is_err());
+        let lock = lock_in(dir.path()).unwrap().unwrap();
+        assert!(lock_in(dir.path()).unwrap().is_none());
         drop(lock);
-        assert!(lock_in(dir.path()).is_ok());
+        assert!(lock_in(dir.path()).unwrap().is_some());
+        assert!(lock_in(&dir.path().join("missing")).is_err());
     }
 
     #[test]

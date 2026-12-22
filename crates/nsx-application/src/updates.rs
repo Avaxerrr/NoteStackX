@@ -15,6 +15,7 @@ pub const MAX_BYTES: u64 = 64 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Build {
     Standard,
+    Installed,
     Gpu,
     Compact,
 }
@@ -23,6 +24,7 @@ impl Build {
     pub fn filename(self) -> &'static str {
         match self {
             Self::Standard => "NoteStackX.exe",
+            Self::Installed => "NoteStackX-Setup.exe",
             Self::Gpu => "NoteStackX-GPU.exe",
             Self::Compact => "NoteStackX-Compact.exe",
         }
@@ -30,6 +32,7 @@ impl Build {
     pub fn label(self) -> &'static str {
         match self {
             Self::Standard => "Standard",
+            Self::Installed => "Installed",
             Self::Gpu => "GPU",
             Self::Compact => "Compact GPU",
         }
@@ -163,6 +166,43 @@ mod tests {
         );
     }
 
+    #[test]
+    fn installed_copies_only_offer_the_setup_asset() {
+        let mut release = entry("v1.2.3");
+        assert!(
+            latest(
+                json!([release.clone()]).to_string().as_bytes(),
+                Build::Installed
+            )
+            .unwrap()
+            .unwrap()
+            .asset
+            .is_none()
+        );
+        let mut setup = release["assets"][0].clone();
+        setup["name"] = json!("NoteStackX-Setup.exe");
+        setup["id"] = json!(99);
+        release["assets"].as_array_mut().unwrap().push(setup);
+        let data = json!([release]).to_string();
+        assert_eq!(
+            latest(data.as_bytes(), Build::Installed)
+                .unwrap()
+                .unwrap()
+                .asset
+                .unwrap()
+                .id,
+            99
+        );
+        assert_eq!(
+            latest(data.as_bytes(), Build::Standard)
+                .unwrap()
+                .unwrap()
+                .asset
+                .unwrap()
+                .id,
+            42
+        );
+    }
     #[test]
     fn stable_numeric_order_ignores_drafts_and_previews() {
         let mut draft = entry("v99.0.0");

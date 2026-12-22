@@ -1,6 +1,10 @@
 // The window API needs RGBA. Sample the same shapes as the SVG at 4×
 // resolution for smooth corners without a decoder or another asset.
 pub fn rgba(size: u32) -> Vec<u8> {
+    rasterize(size, logo_sample)
+}
+
+pub fn rasterize(size: u32, sample: impl Fn(f32, f32) -> Option<[u8; 3]>) -> Vec<u8> {
     let mut rgba = Vec::with_capacity((size * size * 4) as usize);
     for y in 0..size {
         for x in 0..size {
@@ -10,9 +14,7 @@ pub fn rgba(size: u32) -> Vec<u8> {
                 for sx in 0..4 {
                     let px = x as f32 + (sx as f32 + 0.5) / 4.0;
                     let py = y as f32 + (sy as f32 + 0.5) / 4.0;
-                    if let Some(sample) =
-                        logo_sample(px * 64. / size as f32, py * 64. / size as f32)
-                    {
+                    if let Some(sample) = sample(px * 64. / size as f32, py * 64. / size as f32) {
                         hits += 1;
                         for (sum, component) in rgb.iter_mut().zip(sample) {
                             *sum += u32::from(component);
@@ -27,7 +29,7 @@ pub fn rgba(size: u32) -> Vec<u8> {
     rgba
 }
 
-fn logo_sample(x: f32, y: f32) -> Option<[u8; 3]> {
+pub fn logo_sample(x: f32, y: f32) -> Option<[u8; 3]> {
     // A single white N, with round terminals matching the interface glyphs.
     for (ax, ay, bx, by) in [
         (27., 38., 27., 14.),
