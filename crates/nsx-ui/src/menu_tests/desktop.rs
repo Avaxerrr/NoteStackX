@@ -177,3 +177,86 @@ Some **bold** and *italic* text.",
         assert_eq!(app.tab().history.revision, revision);
     }
 }
+
+#[test]
+fn about_panel_returns_to_settings_and_checks_are_opt_in() {
+    use crate::updates::Action as U;
+    let mut app = boot(None, false);
+    assert!(!app.prefs.github_cli && !app.prefs.check_updates);
+    let mut w = Window::new(&app);
+    send(&mut app, Msg::Panel(Panel::Settings));
+    send(&mut app, Msg::SettingsScroll(120.));
+    send(&mut app, Msg::Updates(U::Show));
+    assert!(app.can_go_back_to_settings());
+    w.paint(&app);
+    click(&mut w, &mut app, 804., 110.);
+    assert!(!app.updates.visible);
+    assert_eq!(app.settings_scroll, 120.);
+    send(&mut app, Msg::Updates(U::Show));
+    send(&mut app, Msg::Updates(U::Auto));
+    send(&mut app, Msg::Updates(U::Cli));
+    assert!(app.prefs.github_cli && app.prefs.check_updates);
+    send(
+        &mut app,
+        Msg::Key(Key::Named(Named::Escape), Modifiers::empty()),
+    );
+    assert!(!app.updates.visible);
+    let mut private = boot(None, true);
+    for action in [U::Auto, U::Cli, U::Apply] {
+        send(&mut private, Msg::Updates(action));
+    }
+    assert!(
+        !private.prefs.check_updates && !private.prefs.github_cli && !private.updates.applying()
+    );
+}
+
+#[test]
+fn updates_reject_stale_results_and_require_explicit_application() {
+    use crate::updates::Action as U;
+    use nsx_application::updates::{Access, Build, Prepared, latest};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    #[derive(Debug)]
+    struct Mock(AtomicBool);
+    impl Prepared for Mock {
+        fn apply(&self) -> Result<(), String> {
+            self.0.store(true, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let mut app = boot(None, false);
+    paste(&mut app, "draft");
+    let mut w = Window::new(&app);
+    let raw = serde_json::json!([{"tag_name":"v99.0.0","published_at":"2026-01-01","draft":false,"prerelease":false,
+        "body":"Release notes","assets":[{"id":17,"name":"NoteStackX.exe","state":"uploaded","size":50,"digest":format!("sha256:{}","a".repeat(64))}]}]);
+    let release = latest(raw.to_string().as_bytes(), Build::Standard, Access::Public)
+        .unwrap()
+        .map(Arc::new);
+    let file = Arc::new(Mock(AtomicBool::new(false)));
+    let action = |u| Msg::Updates(u);
+    send(&mut app, action(U::Show));
+    send(&mut app, action(U::Check));
+    send(&mut app, action(U::Checked(0, Ok(release.clone()))));
+    send(&mut app, action(U::Fetch));
+    assert!(!app.updates.downloading());
+    send(&mut app, action(U::Checked(1, Ok(release))));
+    w.paint(&app);
+    send(&mut app, action(U::Fetch));
+    assert!(app.updates.downloading());
+    send(&mut app, action(U::Fetched(1, Ok(file.clone()))));
+    assert!(app.updates.downloading());
+    send(&mut app, action(U::Fetched(2, Ok(file.clone()))));
+    w.paint(&app);
+    assert!(!file.0.load(Ordering::SeqCst));
+    let done = workloads::completion(&rt, app.update(action(U::Apply)));
+    assert!(app.updates.applying());
+    send(&mut app, Msg::Quit);
+    assert!(!app.quitting);
+    send(&mut app, done);
+    assert!(file.0.load(Ordering::SeqCst));
+    assert!(!app.updates.applying());
+    assert_eq!(app.tab().source(), "draft");
+    assert!(app.tab().history.dirty());
+}

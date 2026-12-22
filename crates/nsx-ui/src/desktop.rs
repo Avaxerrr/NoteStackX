@@ -75,6 +75,9 @@ impl App {
         if self.prefs.follow_system {
             tasks.push(iced::system::theme().map(tone));
         }
+        if self.prefs.check_updates && !self.private {
+            tasks.push(self.update_release(updates::Action::Check));
+        }
         if self.prefs.quick_note && !self.private {
             tasks.push(self.listen_quick_note());
         }
@@ -149,6 +152,7 @@ impl App {
                 }
                 self.files_from_settings = false;
                 self.panel = Some(Panel::Settings);
+                self.updates.visible = false;
                 self.desktop.dictionary = true;
                 self.desktop.query.clear();
                 return Task::batch([

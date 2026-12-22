@@ -2,7 +2,7 @@ use super::*;
 impl App {
     pub(super) fn can_go_back_to_settings(&self) -> bool {
         match self.panel {
-            Some(Panel::Settings) => self.desktop.dictionary,
+            Some(Panel::Settings) => self.desktop.dictionary || self.updates.visible,
             Some(Panel::Files) => self.files_from_settings,
             _ => false,
         }
@@ -74,6 +74,9 @@ impl App {
         }
         if self.quitting && !matches!(msg, Persisted(_) | Storage(storage::Action::Checked(..))) {
             return Task::none();
+        }
+        if let Updates(action) = msg {
+            return self.update_release(action);
         }
         if let Desktop(action) = msg {
             return self.desktop_action(action);
@@ -166,7 +169,7 @@ impl App {
         }
         match msg {
             Rich(a) => return self.rich_action(a),
-            Desktop(_) => unreachable!(),
+            Desktop(_) | Updates(_) => unreachable!(),
             Tick => return self.tick(),
             Files(action) => return self.file_action(action),
             EditorTool(action) => return self.editor_tool(action),
@@ -310,7 +313,7 @@ impl App {
             | MenuExpire(_)
             | MenuBlur
             | RightClick { .. } => return self.handle_menu(msg),
-            SettingsScroll(_) if self.desktop.dictionary => {}
+            SettingsScroll(_) if self.desktop.dictionary || self.updates.visible => {}
             SettingsScroll(y) => {
                 if self.panel == Some(crate::Panel::Settings) && y.is_finite() {
                     self.settings_scroll = y.max(0.);
@@ -319,6 +322,7 @@ impl App {
             BackToSettings => {
                 if self.can_go_back_to_settings() {
                     self.desktop.dictionary = false;
+                    self.updates.visible = false;
                     self.files_from_settings = false;
                     self.panel = Some(crate::Panel::Settings);
                     return operation::scroll_to(
@@ -332,6 +336,7 @@ impl App {
             }
             Panel(p) => {
                 self.desktop.dictionary = false;
+                self.updates.visible = false;
                 let previous = self.panel;
                 if previous == Some(p)
                     && matches!(
@@ -380,6 +385,7 @@ impl App {
                         self.close_menu();
                     } else if self.can_go_back_to_settings() {
                         self.desktop.dictionary = false;
+                        self.updates.visible = false;
                         self.files_from_settings = false;
                         self.panel = None;
                     } else if !self.tab().extra.is_empty() {

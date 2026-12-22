@@ -1,9 +1,10 @@
 [package]
 name = "nsx-application"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 
 [dependencies]
+semver = "1"
 unicode-width = "0.2"
 unicode-segmentation = "1"
 base64 = "0.22"

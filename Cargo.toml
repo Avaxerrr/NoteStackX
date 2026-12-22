@@ -4,6 +4,9 @@ resolver = "3"
 default-members = ["crates/notestackx"]
 exclude = ["vendor/iced_tiny_skia", "vendor/cosmic-text", "vendor/iced_graphics"]
 
+[workspace.package]
+version = "0.1.0"
+
 [patch.crates-io]
 # Use shaped row heights for editor selection and highlighting.
 iced_graphics = { path = "vendor/iced_graphics" }

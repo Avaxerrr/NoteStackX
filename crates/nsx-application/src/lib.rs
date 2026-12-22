@@ -10,6 +10,7 @@ pub mod archive;
 pub mod history;
 pub mod printing;
 pub mod rich;
+pub mod updates;
 pub type RichData = std::sync::Arc<rich::Rich>;
 mod json;
 pub use json::pretty_json;
@@ -37,6 +38,22 @@ pub struct Spelling {
 /// Outgoing ports. Implementations are selected in the executable.
 /// Blocking operations must be dispatched off the event loop.
 pub trait Services: Send + Sync + 'static {
+    fn build(&self) -> updates::Build {
+        updates::Build::Standard
+    }
+    fn check_update(&self, _access: updates::Access) -> Result<Option<updates::Release>, String> {
+        Err("Update checks are unavailable.".into())
+    }
+    fn download_update(
+        &self,
+        _release: &updates::Release,
+        _progress: &std::sync::atomic::AtomicU64,
+    ) -> Result<updates::Download, String> {
+        Err("Updating this copy is unavailable.".into())
+    }
+    fn open_project(&self, _link: updates::Link) -> Result<(), String> {
+        Err("Could not open the browser.".into())
+    }
     /// Return a portable relative reference, creating a new sidecar if needed.
     fn attach_picture(
         &self,
@@ -193,6 +210,8 @@ pub struct Preferences {
     pub app_color: u8,
     pub accent: u8,
     pub quick_note: bool,
+    pub check_updates: bool,
+    pub github_cli: bool,
     pub wrap: bool,
     pub mono: bool,
     pub font_size: u16,
@@ -218,6 +237,8 @@ impl Default for Preferences {
             app_color: 0,
             accent: 0,
             quick_note: false,
+            check_updates: false,
+            github_cli: false,
             wrap: true,
             mono: false,
             font_size: 16,

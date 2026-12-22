@@ -271,6 +271,11 @@ impl App {
                 add("Focus mode", "@focus", Msg::Focus);
                 add("Always on top", "@top", Msg::Win(Win::Top));
                 add("Settings", "@settings", Msg::Panel(Panel::Settings));
+                add(
+                    "About & updates",
+                    "@updates",
+                    Msg::Updates(updates::Action::Show),
+                );
             }
             Menu::Tools => {
                 add("Command palette", "@commands", Msg::Commands);

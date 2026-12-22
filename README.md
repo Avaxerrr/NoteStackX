@@ -14,6 +14,12 @@ Open a Markdown file or press **Ctrl+Shift+N** to [edit formatted Markdown direc
 
 Closing the window preserves drafts in a local session. **Ctrl+S** writes the actual file. Autosave to originals and Windows account protection for recovery are separate, optional settings. By default anyone with access to the recovery folder can read the drafts. Use `NoteStackX.exe --private` to skip session recovery.
 
+## Updates
+
+Open **View → About & updates** for the installed version, [what’s new](docs/WHATS-NEW.md) and [update options](docs/GUIDE.md#about-and-updates). Checking at startup is optional. The app asks before downloading and again before applying an update.
+
+[GitHub releases](https://github.com/Avaxerrr/NoteStackX/releases) · [Report an issue](https://github.com/Avaxerrr/NoteStackX/issues) · [Avaxerrr](https://github.com/Avaxerrr)
+
 ## Documentation
 
 - [User guide and shortcuts](docs/GUIDE.md)

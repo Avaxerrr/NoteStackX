@@ -1,0 +1,323 @@
+//! All update actions originate here, independent of the active document.
+use super::*;
+use crate::design::*;
+use iced::{
+    Center, Fill,
+    widget::{button, column, container, progress_bar, row, text},
+};
+use nsx_application::updates::{Access, Download, Link, Release, VERSION};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Default)]
+pub(super) struct State {
+    pub visible: bool,
+    phase: Phase,
+    request: u64,
+    error: Option<String>,
+}
+#[derive(Default)]
+enum Phase {
+    #[default]
+    Idle,
+    Checking,
+    Checked(Option<Arc<Release>>),
+    Downloading(Arc<Release>, Arc<AtomicU64>),
+    Ready(Arc<Release>, Download),
+    Applying,
+    Applied(String),
+}
+impl State {
+    pub fn downloading(&self) -> bool {
+        matches!(self.phase, Phase::Downloading(..))
+    }
+    pub fn applying(&self) -> bool {
+        matches!(self.phase, Phase::Applying)
+    }
+    fn can_check(&self) -> bool {
+        matches!(self.phase, Phase::Idle | Phase::Checked(_))
+    }
+}
+#[derive(Debug, Clone)]
+pub(super) enum Action {
+    Show,
+    Check,
+    Checked(u64, Result<Option<Arc<Release>>, String>),
+    Auto,
+    Cli,
+    Fetch,
+    Fetched(u64, Result<Download, String>),
+    Apply,
+    Applied(u64, Result<String, String>),
+    Discard,
+    Open(Link),
+    Opened(Result<(), String>),
+}
+fn msg(action: Action) -> Msg {
+    Msg::Updates(action)
+}
+impl App {
+    pub(super) fn update_release(&mut self, action: Action) -> Task<Msg> {
+        use Action::*;
+        let service = self.services.clone();
+        let state = &mut self.updates;
+        match action {
+            Show => {
+                state.visible = true;
+                self.desktop.dictionary = false;
+                self.files_from_settings = false;
+                if self.panel != Some(Panel::Settings) {
+                    self.settings_scroll = 0.;
+                }
+                self.panel = Some(Panel::Settings);
+                self.focus = false;
+                self.close_menu();
+                return operation::snap_to("sidebar", operation::RelativeOffset::START);
+            }
+            Check if state.can_check() => {
+                state.request = state.request.wrapping_add(1);
+                let request = state.request;
+                state.phase = Phase::Checking;
+                state.error = None;
+                let access = if self.prefs.github_cli && !self.private {
+                    Access::GitHubCli
+                } else {
+                    Access::Public
+                };
+                return effects::work(
+                    move || service.check_update(access).map(|r| r.map(Arc::new)),
+                    move |r| msg(Checked(request, r)),
+                );
+            }
+            Checked(id, result)
+                if id == state.request && matches!(state.phase, Phase::Checking) =>
+            {
+                match result {
+                    Ok(release) => {
+                        let available = release.as_ref().is_some_and(|v| v.newer());
+                        state.phase = Phase::Checked(release);
+                        if available && (!state.visible || self.panel != Some(Panel::Settings)) {
+                            self.tell("Update available · View → About & updates");
+                        }
+                    }
+                    Err(e) => {
+                        state.phase = Phase::Idle;
+                        state.error = Some(e);
+                    }
+                }
+            }
+            Auto if !self.private => {
+                self.prefs.check_updates = !self.prefs.check_updates;
+                self.pending = true;
+            }
+            Cli if !self.private && state.can_check() => {
+                self.prefs.github_cli = !self.prefs.github_cli;
+                self.pending = true;
+                state.phase = Phase::Idle;
+                state.error = None;
+            }
+            Fetch if !self.private => {
+                let Phase::Checked(Some(release)) = &state.phase else {
+                    return Task::none();
+                };
+                if !release.newer() || release.asset.is_none() {
+                    return Task::none();
+                }
+                let offer = release.clone();
+                let progress = Arc::new(AtomicU64::new(0));
+                state.phase = Phase::Downloading(offer.clone(), progress.clone());
+                state.request = state.request.wrapping_add(1);
+                let request = state.request;
+                state.error = None;
+                return effects::work(
+                    move || service.download_update(&offer, &progress),
+                    move |r| msg(Fetched(request, r)),
+                );
+            }
+            Fetched(id, result) if id == state.request => {
+                let Phase::Downloading(offer, _) = &state.phase else {
+                    return Task::none();
+                };
+                match result {
+                    Ok(file) if !self.private => state.phase = Phase::Ready(offer.clone(), file),
+                    Ok(_) => state.phase = Phase::Idle,
+                    Err(e) => {
+                        state.phase = Phase::Checked(Some(offer.clone()));
+                        state.error = Some(e);
+                    }
+                }
+            }
+            Discard if matches!(state.phase, Phase::Ready(..)) => {
+                state.phase = Phase::Idle;
+                state.error = None;
+            }
+            Apply if !self.private => {
+                let Phase::Ready(offer, file) = &state.phase else {
+                    return Task::none();
+                };
+                let version = offer.version.to_string();
+                let file = file.clone();
+                state.phase = Phase::Applying;
+                let request = state.request;
+                return effects::work(
+                    move || file.apply().map(|_| version),
+                    move |r| msg(Applied(request, r)),
+                );
+            }
+            Applied(id, result) if id == state.request && state.applying() => match result {
+                Ok(version) => {
+                    state.phase = Phase::Applied(version);
+                    self.tell("Update installed. Close and reopen NoteStackX.");
+                }
+                Err(e) => {
+                    state.phase = Phase::Idle;
+                    state.error = Some(e);
+                }
+            },
+            Open(link) => {
+                return effects::work(move || service.open_project(link), |r| msg(Opened(r)));
+            }
+            Opened(Err(e)) => self.tell(e),
+            _ => {}
+        }
+        Task::none()
+    }
+
+    pub(super) fn updates_view(&self, p: Palette) -> El<'_> {
+        use Action::*;
+        let state = &self.updates;
+        let project = |title: &'static str, link| {
+            button(
+                row![
+                    icon("link", p.accent, 15.),
+                    label(title, 14, p.ink),
+                    gap(),
+                    icon("chevron", p.dim, 14.)
+                ]
+                .align_y(Center)
+                .spacing(8),
+            )
+            .width(Fill)
+            .padding([7, 5])
+            .style(move |_, s| base(p, s, false))
+            .on_press(msg(Open(link)))
+        };
+        let name = format!(
+            "v{VERSION}  ·  {}  ·  {}",
+            self.services.build().label(),
+            std::env::consts::ARCH
+        );
+        let mut content = column![
+            row![
+                logo(35.),
+                column![
+                    text("NoteStackX").font(strong()).size(19).color(p.ink),
+                    label(name, 12, p.dim)
+                ]
+                .spacing(3)
+            ]
+            .align_y(Center)
+            .spacing(11),
+            project("By Avaxerrr", Link::Developer),
+            line(p),
+            section(p, "Updates"),
+        ]
+        .spacing(10);
+        match &state.phase {
+            Phase::Idle => {}
+            Phase::Checking => {
+                content = content.push(label("Checking GitHub releases…", 14, p.dim))
+            }
+            Phase::Checked(None) => {
+                content = content.push(label("No stable releases published yet.", 14, p.dim))
+            }
+            Phase::Checked(Some(r)) if !r.newer() => {
+                content = content.push(label("You’re up to date.", 14, p.good))
+            }
+            Phase::Checked(Some(r)) => {
+                content = content.push(label(
+                    format!("Version {} available", r.version),
+                    16,
+                    p.good,
+                ));
+                if !r.notes.trim().is_empty() {
+                    content = content.push(label(r.notes.clone(), 13, p.ink));
+                }
+                if let Some(a) = &r.asset
+                    && !self.private
+                    && cfg!(all(windows, target_arch = "x86_64"))
+                {
+                    content = content.push(pill(
+                        p,
+                        format!("Download  ·  {:.1} MiB", a.size as f64 / 1048576.),
+                        msg(Fetch),
+                        true,
+                    ));
+                } else {
+                    content = content.push(label(
+                        "Use Release history for manual downloads.",
+                        13,
+                        p.dim,
+                    ));
+                }
+            }
+            Phase::Downloading(release, progress) => {
+                let size = release.asset.as_ref().map_or(1, |a| a.size);
+                let pct = 100. * progress.load(Ordering::Relaxed).min(size) as f32 / size as f32;
+                content = content
+                    .push(label(
+                        format!("Downloading {}  ·  {pct:.0}%", release.version),
+                        14,
+                        p.ink,
+                    ))
+                    .push(progress_bar(0.0..=100., pct).girth(5));
+            }
+            Phase::Ready(r, _) => {
+                content=content.push(label(format!("Version {} downloaded", r.version),15,p.good))
+                    .push(label("SHA-256 matches GitHub. Applying replaces this executable and keeps a backup beside it. Reopen the app to use the update.",13,p.dim))
+                    .push(row![pill(p,"Apply update",msg(Apply),true),pill(p,"Discard",msg(Discard),false)].spacing(6));
+            }
+            Phase::Applying => content = content.push(label("Applying update…", 14, p.ink)),
+            Phase::Applied(v) => {
+                content = content.push(label(
+                    format!("Version {v} installed. Close and reopen NoteStackX to start it."),
+                    14,
+                    p.good,
+                ))
+            }
+        }
+        if let Some(error) = &state.error {
+            content = content.push(label(error, 13, p.ink));
+        }
+        if state.can_check() {
+            content = content.push(pill(p, "Check for updates", msg(Check), true));
+            if !self.private {
+                content=content.push(toggle(p,"Check at startup",self.prefs.check_updates,msg(Auto)))
+                    .push(toggle(p,"Use GitHub CLI",self.prefs.github_cli,msg(Cli)))
+                    .push(label("Enable GitHub CLI for private releases. Checks use your gh sign-in. Downloads always require a click.",12,p.dim));
+            } else {
+                content = content.push(label(
+                    "Private windows can only check public releases manually.",
+                    12,
+                    p.dim,
+                ));
+            }
+        }
+        content = content
+            .push(project("Release history", Link::Releases))
+            .push(line(p))
+            .push(section(p, "What’s new"))
+            .push(
+                container(label(
+                    include_str!("../../../docs/WHATS-NEW.md").trim(),
+                    13,
+                    p.ink,
+                ))
+                .width(Fill)
+                .padding(11)
+                .style(move |_| card(p)),
+            )
+            .push(project("GitHub repository", Link::Project))
+            .push(project("Report an issue", Link::Issues));
+        sidebar(self, p, "sync", "About & updates", content.into())
+    }
+}

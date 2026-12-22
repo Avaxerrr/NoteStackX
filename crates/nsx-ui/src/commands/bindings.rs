@@ -78,6 +78,7 @@ entries! {
     "out","Zoom out","Ctrl+-",Msg::Zoom(-1);
     "reset","Reset zoom","Ctrl+0",Msg::Zoom(0);
     "encoding","Encoding and line endings","",Msg::Menu(crate::Menu::Encoding);
+    "updates","About & updates","",Msg::Updates(crate::updates::Action::Show);
     "settings","Toggle settings","Ctrl+,",Msg::Panel(Panel::Settings);
     "shortcuts","Customize keyboard shortcuts","",Msg::Shortcuts;
     "commands","Command palette","Ctrl+Shift+P",Msg::Commands;

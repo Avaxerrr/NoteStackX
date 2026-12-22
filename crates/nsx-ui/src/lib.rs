@@ -21,6 +21,7 @@ mod storage;
 mod surface;
 mod syntax;
 mod tabs;
+mod updates;
 mod view;
 mod visual;
 mod workspace;
@@ -119,6 +120,7 @@ enum Win {
 #[derive(Debug, Clone)]
 enum Msg {
     Desktop(desktop::Action),
+    Updates(updates::Action),
     Win(Win),
     Quit,
     Rich(rich::Action),
@@ -237,6 +239,7 @@ struct App {
     media_owner: Option<Id>,
     pending_picture: Option<insert_picture::Pending>,
     desktop: desktop::State,
+    updates: updates::State,
     services: Arc<dyn Services>,
     tabs: Vec<Tab>,
     active: usize,
@@ -364,6 +367,7 @@ impl App {
             media_owner: None,
             pending_picture: None,
             desktop: desktop::State::default(),
+            updates: updates::State::default(),
             services,
             serial: tabs
                 .iter()

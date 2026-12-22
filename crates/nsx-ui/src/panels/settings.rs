@@ -100,6 +100,7 @@ impl App {
     pub fn side_panel(&self, p: Palette) -> El<'_> {
         match self.panel {
             Some(Panel::Files) => self.files_panel(p),
+            Some(Panel::Settings) if self.updates.visible => self.updates_view(p),
             Some(Panel::Settings) if self.desktop.dictionary => self.dictionary_view(p),
             Some(Panel::Settings) => self.settings(p),
             _ => self.corrections(p),
@@ -267,22 +268,12 @@ impl App {
         }
         let content = groups
             .push(self.group(p, Group::Recovery, recovery.into()))
-            .push(
-                container(
-                    row![
-                        logo(20.),
-                        label(
-                            concat!("NoteStackX   ·   ", env!("CARGO_PKG_VERSION")),
-                            12,
-                            p.dim
-                        )
-                    ]
-                    .spacing(7)
-                    .align_y(Center),
-                )
-                .center_x(Fill)
-                .padding(6),
-            );
+            .push(link(
+                p,
+                "sync",
+                "About & updates",
+                Msg::Updates(updates::Action::Show),
+            ));
         sidebar(self, p, "settings", "Settings", content.into())
     }
     fn corrections(&self, p: Palette) -> El<'_> {

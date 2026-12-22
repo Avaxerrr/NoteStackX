@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod pictures;
+mod updates;
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -39,6 +40,28 @@ fn file_info(path: &Path, encoding: Encoding, ending: Ending, stamp: Stamp) -> F
 }
 
 impl Services for Backend {
+    fn build(&self) -> nsx_application::updates::Build {
+        updates::build()
+    }
+    fn check_update(
+        &self,
+        access: nsx_application::updates::Access,
+    ) -> Result<Option<nsx_application::updates::Release>, String> {
+        updates::check(access)
+    }
+    fn download_update(
+        &self,
+        release: &nsx_application::updates::Release,
+        progress: &std::sync::atomic::AtomicU64,
+    ) -> Result<nsx_application::updates::Download, String> {
+        if self.session.is_none() {
+            return Err("Use your regular window to update.".into());
+        }
+        updates::download(release, progress)
+    }
+    fn open_project(&self, link: nsx_application::updates::Link) -> Result<(), String> {
+        updates::open(link)
+    }
     fn attach_picture(
         &self,
         note: &Path,

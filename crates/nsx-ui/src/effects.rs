@@ -341,6 +341,10 @@ impl App {
         )
     }
     pub fn quit(&mut self) -> Task<Msg> {
+        if self.updates.applying() {
+            self.tell("Finishing the app update…");
+            return Task::none();
+        }
         if self.saving.is_some() {
             if self.file_options.wait_on_autosave() {
                 self.tell("Finishing autosave before closing…");
@@ -402,7 +406,8 @@ impl App {
     }
     pub fn needs_tick(&self) -> bool {
         let t = self.tab();
-        self.notice.is_some()
+        self.updates.downloading()
+            || self.notice.is_some()
             || self.autosave_pending()
             || t.stats_dirty
             || t.restore_scroll && t.mode != Mode::Preview

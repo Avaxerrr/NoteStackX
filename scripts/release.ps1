@@ -1,0 +1,56 @@
+# Assemble the files consumed by the Windows release workflow.
+[CmdletBinding()]
+param([string]$Tag, [switch]$VerifyOnly)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+Push-Location -LiteralPath $root
+try {
+    $metadata = cargo metadata --no-deps --locked --format-version 1
+    if ($LASTEXITCODE) { throw 'Unable to read Cargo metadata' }
+    $version = (($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'notestackx').version
+    if ($version -notmatch '^\d+\.\d+\.\d+$' -or ($Tag -and $Tag -cne "v$version")) {
+        throw "Expected stable release tag v$version"
+    }
+    if ((rustc -vV) -notcontains 'host: x86_64-pc-windows-msvc') {
+        throw 'Release packages require a Windows x64 MSVC host.'
+    }
+    if (!(Get-Content docs/WHATS-NEW.md -Raw).Trim()) { throw 'Missing release notes' }
+    if (!$VerifyOnly) {
+        & ./scripts/package.ps1 -Gpu
+        & ./scripts/package.ps1 -CompactGpu
+        & ./scripts/package.ps1
+    }
+    $names = @('NoteStackX','NoteStackX-GPU','NoteStackX-Compact')
+    $assets = Join-Path $root 'target/release-assets'
+    if (!$VerifyOnly -and (Test-Path -LiteralPath $assets)) {
+        throw 'Use a clean release-assets directory to avoid including stale files.'
+    }
+    $checksums = foreach ($name in $names) {
+        $exe = Get-Item -LiteralPath "dist/$name.exe"
+        $zip = Get-Item -LiteralPath "dist/$name-Windows-x64.zip"
+        if ($exe.VersionInfo.ProductName -cne 'NoteStackX' -or $exe.VersionInfo.ProductVersion -cne $version -or $exe.Length -gt 64MB) {
+            throw "Unexpected executable metadata for $name"
+        }
+        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe.FullName).Hash.ToLowerInvariant()
+        $archive = [System.IO.Compression.ZipFile]::OpenRead($zip.FullName)
+        try {
+            $entry = $archive.GetEntry($exe.Name)
+            if (!$entry) { throw "Missing $name in package" }
+            $stream = $entry.Open()
+            try {
+                if ((Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash -ne $hash) { throw "Package mismatch for $name" }
+            } finally { $stream.Dispose() }
+        } finally { $archive.Dispose() }
+        "$hash  $($exe.Name)"
+        "$((Get-FileHash -Algorithm SHA256 -LiteralPath $zip.FullName).Hash.ToLowerInvariant())  $($zip.Name)"
+    }
+    if (!$VerifyOnly) {
+        New-Item -ItemType Directory -Path $assets | Out-Null
+        foreach ($name in $names) {
+            Copy-Item -LiteralPath "dist/$name.exe","dist/$name-Windows-x64.zip" -Destination $assets
+        }
+        Copy-Item -LiteralPath 'docs/WHATS-NEW.md' -Destination $assets
+        $checksums | Set-Content -LiteralPath (Join-Path $assets 'SHA256SUMS.txt') -Encoding ascii
+    }
+    Write-Output "Verified $($checksums.Count) release files for v$version"
+} finally { Pop-Location }

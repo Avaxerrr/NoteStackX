@@ -1,0 +1,61 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Lint release builds
+        run: cargo clippy --release --workspace --all-features --all-targets --locked -- -D warnings
+      - name: Test and package all Windows x64 variants
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            ./scripts/release.ps1 -Tag $env:GITHUB_REF_NAME
+          } else {
+            ./scripts/release.ps1
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: target/release-assets/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  draft:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: assets
+      - name: Create a draft for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd assets
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --title "NoteStackX $GITHUB_REF_NAME" \
+            --notes-file WHATS-NEW.md *.exe *.zip SHA256SUMS.txt

@@ -13,6 +13,7 @@ try {
         $name = 'NoteStackX-GPU'
     }
     if ($CompactGpu) {
+        $features = @('--features', 'compact-gpu')
         $options = @('--config', (& "$PSScriptRoot/compact-gpu.ps1"))
         $name = 'NoteStackX-Compact'
     }
@@ -33,7 +34,7 @@ try {
     # Stage only the published guides and notices in a fresh directory.
     $published = @(
         'GUIDE.md', 'EDITOR-TOOLS.md', 'FILE-OPTIONS.md', 'IMAGES.md',
-        'NSXD.md', 'PRINTING.md', 'RICH.md', 'COSMIC-TEXT-LICENSE.txt',
+        'NSXD.md', 'PRINTING.md', 'RICH.md', 'WHATS-NEW.md', 'COSMIC-TEXT-LICENSE.txt',
         'ICED-LICENSE.txt', 'SCOWL-LICENSE.txt', 'SPELLBOOK-LICENSE.txt'
     )
     $staging = Join-Path $root ('target/package-' + [guid]::NewGuid().ToString('N'))
