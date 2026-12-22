@@ -1,0 +1,483 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+#![forbid(unsafe_code)]
+
+mod pictures;
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+use nsx_application::{FileInfo, Loaded, Services, Spelling};
+use nsx_formats::{encode_nsxd, export_html, is_notestack_document, language_for};
+use nsx_infrastructure::{self as storage, Encoding, Ending, SessionLock, Stamp};
+
+#[derive(Default)]
+struct Backend {
+    probe: storage::DiskProbe,
+    degraded: AtomicBool,
+    encrypted: AtomicBool,
+    // Private windows never touch the shared recovery store.
+    session: Option<SessionLock>,
+}
+
+fn has_extension(path: &Path, ext: &str) -> bool {
+    path.extension()
+        .is_some_and(|s| s.eq_ignore_ascii_case(ext))
+}
+
+fn file_info(path: &Path, encoding: Encoding, ending: Ending, stamp: Stamp) -> FileInfo {
+    FileInfo {
+        path: path.to_owned(),
+        encoding: encoding.to_string(),
+        crlf: ending == Ending::Crlf,
+        stamp: stamp.to_string(),
+    }
+}
+
+impl Services for Backend {
+    fn attach_picture(
+        &self,
+        note: &Path,
+        source: Option<&Path>,
+        data: &[u8],
+        extension: &str,
+    ) -> Result<String, String> {
+        if let Some(parent) = note.parent() {
+            pictures::check_local(parent)?;
+        }
+        storage::attach_picture(note, source, data, extension)
+    }
+    #[cfg(windows)]
+    fn print_styled(
+        &self,
+        pages: usize,
+        size: (u32, u32),
+        render: &dyn Fn(usize) -> Vec<u8>,
+    ) -> Result<bool, String> {
+        nsx_platform::print_styled(pages, size, render)
+    }
+    #[cfg(windows)]
+    fn print(&self, pages: &[String]) -> Result<bool, String> {
+        nsx_platform::print(pages)
+    }
+    #[cfg(windows)]
+    fn associations(&self, enable: bool) -> Result<(), String> {
+        nsx_platform::associations(enable)
+    }
+    #[cfg(windows)]
+    fn quick_note(&self, notify: Box<dyn Fn() + Send>) -> Result<Box<dyn Send>, String> {
+        nsx_platform::quick_note(notify)
+    }
+
+    fn remote_picture(&self, url: &str) -> Result<Vec<u8>, String> {
+        pictures::fetch(url)
+    }
+    fn read_picture(&self, path: &Path) -> Result<Vec<u8>, String> {
+        use std::io::Read;
+        pictures::check_local(path)?;
+        if path.as_os_str().to_string_lossy().starts_with("\\\\")
+            || path.is_symlink()
+            || !path.is_file()
+        {
+            return Err("Choose a regular local file.".into());
+        }
+        let file = std::fs::File::open(path).map_err(|_| "Could not open picture.")?;
+        if !file.metadata().is_ok_and(|meta| meta.is_file()) {
+            return Err("Choose a regular picture file.".into());
+        }
+        let limit = nsx_application::rich::MAX_IMAGE_BYTES;
+        let mut data = Vec::new();
+        file.take((limit + 1) as u64)
+            .read_to_end(&mut data)
+            .map_err(|_| "Could not read picture.")?;
+        if data.len() > limit {
+            return Err("Choose a picture under 4 MiB.".into());
+        }
+        Ok(data)
+    }
+    fn save_rich(
+        &self,
+        path: &Path,
+        source: &str,
+        rich: &nsx_application::rich::Rich,
+        previous: Option<&FileInfo>,
+    ) -> Result<FileInfo, String> {
+        if !is_notestack_document(path) {
+            return Err("Save rich documents with the .nsx extension.".into());
+        }
+        let expected = previous.map(|f| f.stamp.parse::<Stamp>()).transpose()?;
+        let json = nsx_formats::encode_rich(source, rich)?;
+        let stamp = storage::save(path, &json, Encoding::Utf8, Ending::Lf, expected.as_ref())?;
+        Ok(file_info(path, Encoding::Utf8, Ending::Lf, stamp))
+    }
+    fn load(&self, path: &Path) -> Result<Loaded, String> {
+        let mut rich = None;
+        let mut doc = storage::load(path)?;
+        if is_notestack_document(path) {
+            if !matches!(doc.encoding, Encoding::Utf8 | Encoding::Utf8Bom) {
+                return Err("A NoteStackX document must be encoded in UTF-8.".into());
+            }
+            (doc.text, rich) = nsx_formats::decode_document(&doc.text)?;
+            // The JSON container's physical line endings do not describe the note.
+            doc.ending = source_ending(&doc.text);
+        }
+        Ok(Loaded {
+            rich,
+            file: file_info(path, doc.encoding, doc.ending, doc.stamp),
+            text: doc.text,
+        })
+    }
+
+    fn save(
+        &self,
+        path: &Path,
+        source: &str,
+        previous: Option<&FileInfo>,
+    ) -> Result<FileInfo, String> {
+        // Save As can point back to the same file through another spelling.
+        // Retain the stale-file check and original encoding in that case.
+        let previous = previous.filter(|file| {
+            file.path == path
+                || matches!(
+                    (file.path.canonicalize(), path.canonicalize()),
+                    (Ok(a), Ok(b)) if a == b
+                )
+        });
+        let expected = previous
+            .map(|file| file.stamp.parse::<Stamp>())
+            .transpose()?;
+        let (encoding, ending, container) = if is_notestack_document(path) {
+            (
+                Encoding::Utf8,
+                source_ending(source),
+                Some(encode_nsxd(source)?),
+            )
+        } else if let Some(file) = previous {
+            let ending = if file.crlf { Ending::Crlf } else { Ending::Lf };
+            (file.encoding.parse()?, ending, None)
+        } else {
+            (Encoding::Utf8, Ending::default(), None)
+        };
+        let stamp = storage::save(
+            path,
+            container.as_deref().unwrap_or(source),
+            encoding,
+            ending,
+            expected.as_ref(),
+        )?;
+        Ok(file_info(path, encoding, ending, stamp))
+    }
+
+    fn save_as_text(
+        &self,
+        path: &Path,
+        source: &str,
+        previous: Option<&FileInfo>,
+        encoding: &str,
+        crlf: bool,
+    ) -> Result<FileInfo, String> {
+        if is_notestack_document(path) {
+            return Err("Choose a text file. NoteStackX documents use UTF-8 JSON.".into());
+        }
+        let encoding = encoding.parse::<Encoding>()?;
+        let ending = if crlf { Ending::Crlf } else { Ending::Lf };
+        let expected = previous.map(|f| f.stamp.parse::<Stamp>()).transpose()?;
+        let stamp = storage::save(path, source, encoding, ending, expected.as_ref())?;
+        Ok(file_info(path, encoding, ending, stamp))
+    }
+
+    fn changed(&self, file: &FileInfo) -> Result<bool, String> {
+        self.probe.changed(&file.path, &file.stamp.parse()?)
+    }
+
+    fn language(&self, path: &Path) -> String {
+        language_for(path).into()
+    }
+
+    fn check(&self, text: &str, language: &str) -> Result<Vec<Spelling>, String> {
+        Ok(nsx_platform::spellcheck(text, language)?
+            .into_iter()
+            .map(|error| Spelling {
+                word: error.word,
+                range: error.range,
+                suggestions: error.suggestions,
+            })
+            .collect())
+    }
+
+    fn restore(&self) -> Result<Option<String>, String> {
+        if self.session.is_none() {
+            return Ok(None);
+        }
+        let checkpoint = storage::restore_with_status()?;
+        self.degraded.store(
+            checkpoint.as_ref().is_some_and(|c| c.degraded),
+            Ordering::Relaxed,
+        );
+        self.encrypted.store(
+            checkpoint.as_ref().is_some_and(|c| c.encrypted),
+            Ordering::Relaxed,
+        );
+        Ok(checkpoint.map(|c| c.json))
+    }
+
+    fn recovery_degraded(&self) -> bool {
+        self.degraded.load(Ordering::Relaxed)
+    }
+
+    fn persist(&self, json: &str) -> Result<(), String> {
+        if self.session.is_none() {
+            return Ok(());
+        }
+        storage::persist(json)
+    }
+
+    fn recovery_encrypted(&self) -> bool {
+        self.encrypted.load(Ordering::Relaxed)
+    }
+
+    fn persist_session(&self, json: &str, encrypted: bool) -> Result<(), String> {
+        if self.session.is_none() {
+            return Err("Cannot write recovery from a private window.".into());
+        }
+        storage::persist_session(json, encrypted)?;
+        self.degraded.store(false, Ordering::Relaxed);
+        self.encrypted.store(encrypted, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        if self.session.is_none() {
+            return Ok(());
+        }
+        storage::clear()
+    }
+
+    fn export_rich(
+        &self,
+        path: &Path,
+        source: &str,
+        rich: &nsx_application::rich::Rich,
+    ) -> Result<(), String> {
+        if !has_extension(path, "html") || path.is_symlink() {
+            return Err("Choose a regular file ending in .html for the export.".into());
+        }
+        let page = nsx_formats::export_rich(source, rich)?;
+        storage::save(path, &page, Encoding::Utf8, Ending::Lf, None)?;
+        Ok(())
+    }
+    fn export(&self, path: &Path, source: &str) -> Result<(), String> {
+        if !has_extension(path, "html") || path.is_symlink() {
+            return Err("Choose a regular file ending in .html for the export.".into());
+        }
+        storage::save(path, &export_html(source), Encoding::Utf8, Ending::Lf, None)?;
+        Ok(())
+    }
+}
+
+fn source_ending(source: &str) -> Ending {
+    if source.contains("\r\n") {
+        Ending::Crlf
+    } else {
+        Ending::Lf
+    }
+}
+
+fn arguments(args: impl IntoIterator<Item = OsString>) -> (bool, Vec<PathBuf>) {
+    let mut private = false;
+    let mut flags = true;
+    let mut paths = Vec::new();
+    for arg in args {
+        if flags && arg == "--private" {
+            private = true;
+        } else if flags && arg == "--" {
+            flags = false;
+        } else {
+            paths.push(PathBuf::from(arg));
+        }
+    }
+    (private, paths)
+}
+
+fn main() {
+    let (private, paths) = arguments(std::env::args_os().skip(1));
+    // The next launch may restore this session from a different working directory.
+    let paths = paths
+        .into_iter()
+        .map(|path| std::path::absolute(&path).unwrap_or(path))
+        .collect();
+    let session = if private {
+        None
+    } else {
+        storage::acquire_lock().ok()
+    };
+    let backend = Arc::new(Backend {
+        session,
+        ..Default::default()
+    });
+    nsx_ui::run(backend.clone(), paths, backend.session.is_none());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn explicit_text_conversion_keeps_conflict_checks_and_refuses_lossy_outputs() {
+        let backend = Backend::default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("example.txt");
+        let before = backend.save(&path, "test", None).unwrap();
+        let next = backend
+            .save_as_text(&path, "Ω\n", Some(&before), "UTF-16 BE", true)
+            .unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            [0xfe, 0xff, 3, 0xa9, 0, 13, 0, 10]
+        );
+        assert!(next.crlf);
+        assert_eq!(backend.load(&path).unwrap().file, next);
+        for (label, text) in [
+            ("Windows-1252", "Ω"),
+            ("Windows-1252", "Ã©"),
+            ("UTF-8", "\u{feff}text"),
+            ("Unknown", "invalid"),
+        ] {
+            assert!(
+                backend
+                    .save_as_text(&path, text, Some(&next), label, false)
+                    .is_err()
+            );
+            assert_eq!(backend.load(&path).unwrap().file, next);
+        }
+        assert!(
+            backend
+                .save_as_text(&path, "old", Some(&before), "UTF-8", false)
+                .is_err()
+        );
+        assert_eq!(backend.load(&path).unwrap().file, next);
+        let native = dir.path().join("test.NSX");
+        assert!(
+            backend
+                .save_as_text(&native, "text", None, "UTF-8", false)
+                .is_err()
+        );
+        assert!(!native.exists());
+    }
+
+    #[test]
+    fn options_and_literal_filenames_are_separate() {
+        let (private, paths) =
+            arguments(["--private", "note.txt", "--", "--private"].map(OsString::from));
+        assert!(private);
+        assert_eq!(
+            paths,
+            [PathBuf::from("note.txt"), PathBuf::from("--private")]
+        );
+    }
+
+    #[test]
+    fn rich_v2_saves_with_fingerprint_and_rejects_lossy_downgrade() {
+        let backend = Backend::default();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rich.nsx");
+        let blank = dir.path().join("blank.nsx");
+        backend
+            .save_rich(&blank, "", &nsx_application::rich::Rich::default(), None)
+            .unwrap();
+        assert!(backend.load(&blank).unwrap().rich.is_some());
+        let (text, styles) =
+            nsx_formats::decode_document(include_str!("../../nsx-formats/tests/rich-v2.nsx"))
+                .unwrap();
+        let styles = styles.unwrap();
+        let first = backend.save_rich(&path, &text, &styles, None).unwrap();
+        let loaded = backend.load(&path).unwrap();
+        assert_eq!(loaded.rich.as_deref(), Some(styles.as_ref()));
+        assert_eq!(loaded.text, text);
+        assert!(
+            backend
+                .save_rich(&dir.path().join("plain.txt"), &text, &styles, None)
+                .is_err()
+        );
+        let next = backend
+            .save_rich(&path, &(text.clone() + "!"), &styles, Some(&first))
+            .unwrap();
+        assert_ne!(next, first);
+        assert!(
+            backend
+                .save_rich(&path, &text, &styles, Some(&first))
+                .is_err()
+        );
+        assert_eq!(backend.load(&path).unwrap().file, next);
+    }
+    #[test]
+    fn legacy_save_and_save_as_nsx_preserve_the_same_document() {
+        let backend = Backend::default();
+        let directory = tempfile::tempdir().unwrap();
+        let old = directory.path().join("legacy.NsXd");
+        let new = directory.path().join("new.nsx");
+        fs::write(&old, r##"{"v":1,"blocks":[{"markdown":"# Old"}]}"##).unwrap();
+        let doc = backend.load(&old).unwrap();
+        assert_eq!(doc.text, "# Old");
+        let text = "# Edited 🦀\n\ntext  \n";
+        backend.save(&old, text, Some(&doc.file)).unwrap();
+        let bytes = fs::read(&old).unwrap();
+        backend.save(&new, text, None).unwrap();
+        assert_eq!(fs::read(&new).unwrap(), bytes);
+        assert_eq!(backend.load(&new).unwrap().text, text);
+        let unknown = r#"{"v":2,"blocks":[{"markdown":"test"}]}"#;
+        fs::write(&new, unknown).unwrap();
+        assert!(backend.load(&new).is_err());
+        assert_eq!(fs::read(&old).unwrap(), bytes);
+        assert_eq!(fs::read_to_string(&new).unwrap(), unknown);
+    }
+
+    #[test]
+    fn native_document_stores_source_and_checks_for_external_edits() {
+        let backend = Backend::default();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("example.NSX");
+        let source = "## 🍓\r\n- [ ] Add more\r\n";
+        let file = backend.save(&path, source, None).unwrap();
+        let loaded = backend.load(&path).unwrap();
+        assert_eq!(loaded.file, file);
+        assert!(!backend.changed(&file).unwrap());
+        assert_eq!(loaded.text, source);
+        assert_eq!(backend.language(&path), "md");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            encode_nsxd(source).unwrap()
+        );
+        fs::write(&path, "external changes").unwrap();
+        assert!(backend.changed(&file).unwrap());
+        assert!(backend.load(&path).is_err());
+        assert!(backend.save(&path, "more", Some(&file)).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external changes");
+    }
+
+    #[test]
+    fn same_path_preserves_encoding_and_line_endings_and_export_checks_extension() {
+        let backend = Backend::default();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("example.txt");
+        fs::write(&path, b"\xef\xbb\xbfline\r\n").unwrap();
+        let loaded = backend.load(&path).unwrap();
+        backend
+            .save(&path, "updated\n", Some(&loaded.file))
+            .unwrap();
+        assert!(backend.export(&path, "export").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"\xef\xbb\xbfupdated\r\n");
+        let target = directory.path().join("example.html");
+        backend.export(&target, "# Title").unwrap();
+        assert!(
+            fs::read_to_string(target)
+                .unwrap()
+                .contains("<h1>Title</h1>")
+        );
+    }
+}

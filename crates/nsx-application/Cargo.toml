@@ -1,0 +1,12 @@
+[package]
+name = "nsx-application"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+unicode-width = "0.2"
+unicode-segmentation = "1"
+base64 = "0.22"
+serde = { version="1",features=["derive","rc"] }
+serde_json="1"
+nsx-core = {path="../nsx-core"}

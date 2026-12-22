@@ -1,0 +1,63 @@
+--- a/src/image/atlas.rs
++++ b/src/image/atlas.rs
+@@ -11,5 +11,5 @@
+ use allocator::Allocator;
+
+-pub const DEFAULT_SIZE: u32 = 2048;
++pub const DEFAULT_SIZE: u32 = 512;
+ pub const MAX_SIZE: u32 = 2048;
+
+--- a/src/window/compositor.rs
++++ b/src/window/compositor.rs
+@@ -161,4 +161,11 @@
+         let mut errors = Vec::new();
+
++        let memory_hints = match adapter.get_info().backend {
++            wgpu::Backend::Vulkan => wgpu::MemoryHints::Manual {
++                suballocated_device_memory_block_size: (1 << 20)..(4 << 20),
++            },
++            _ => wgpu::MemoryHints::MemoryUsage,
++        };
++
+         for required_limits in limits {
+             let result = adapter
+@@ -169,5 +176,5 @@
+                     required_features: wgpu::Features::empty(),
+                     required_limits: required_limits.clone(),
+-                    memory_hints: wgpu::MemoryHints::MemoryUsage,
++                    memory_hints: memory_hints.clone(),
+                     trace: wgpu::Trace::Off,
+                     experimental_features: wgpu::ExperimentalFeatures::disabled(
+@@ -265,5 +272,5 @@
+         settings: graphics::Settings,
+         _display: impl compositor::Display,
+-        compatible_window: impl compositor::Window,
++        compatible_window: impl compositor::Window + Clone,
+         shell: Shell,
+         backend: Option<&str>,
+@@ -273,11 +280,21 @@
+                 let mut settings = Settings::from(settings);
+
++                if let Some(present_mode) = settings::present_mode_from_env() {
++                    settings.present_mode = present_mode;
++                }
++
+                 if let Some(backends) = wgpu::Backends::from_env() {
+                     settings.backends = backends;
+-                }
+-
+-                if let Some(present_mode) = settings::present_mode_from_env() {
+-                    settings.present_mode = present_mode;
++                } else if cfg!(target_os = "windows") {
++                    // Initialize one driver at a time; retain Iced's software fallback.
++                    for backends in [wgpu::Backends::GL, wgpu::Backends::DX12] {
++                        settings.backends = backends;
++                        match new(settings, compatible_window.clone(), shell.clone()).await {
++                            Ok(compositor) => return Ok(compositor),
++                            Err(error) => log::warn!("{backends:?} startup failed: {error}"),
++                        }
++                    }
++                    settings.backends = wgpu::Backends::VULKAN;
+                 }
+
+                 Ok(new(settings, compatible_window, shell).await?)

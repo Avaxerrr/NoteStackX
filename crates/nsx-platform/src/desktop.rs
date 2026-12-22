@@ -1,0 +1,217 @@
+//! Opt-in per-user Windows integration. Never alter default handlers.
+use windows::{
+    Win32::{
+        Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, LPARAM, WPARAM},
+        System::{Registry::*, Threading::GetCurrentThreadId},
+        UI::{
+            Input::KeyboardAndMouse::*,
+            Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify},
+            WindowsAndMessaging::*,
+        },
+    },
+    core::{HSTRING, w},
+};
+
+struct Registration(u32, Option<std::thread::JoinHandle<()>>);
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        // SAFETY: the worker created its thread queue before reporting success.
+        // Wait for unregister before a second window can reserve this key.
+        unsafe {
+            if let Some(worker) = self.1.take()
+                && !worker.is_finished()
+                && PostThreadMessageW(self.0, WM_QUIT, WPARAM(0), LPARAM(0)).is_ok()
+            {
+                let _ = worker.join();
+            }
+        }
+    }
+}
+
+pub fn quick_note(notify: Box<dyn Fn() + Send>) -> Result<Box<dyn Send>, String> {
+    Ok(Box::new(listen(u32::from(b'N'), notify)?))
+}
+
+fn listen(key: u32, notify: Box<dyn Fn() + Send>) -> Result<Registration, String> {
+    let (ready, rx) = std::sync::mpsc::sync_channel(1);
+    let worker = std::thread::Builder::new()
+        .name("quick-note".into())
+        .spawn(move || {
+            // SAFETY: no window handle. Registration and the message loop share
+            // one thread. No hooks or other applications' keystrokes are observed.
+            unsafe {
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+                if RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, key).is_err() {
+                    return;
+                }
+                if ready.send(GetCurrentThreadId()).is_ok() {
+                    while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+                        if msg.message == WM_HOTKEY && msg.wParam.0 == 1 {
+                            notify();
+                        }
+                    }
+                }
+                let _ = UnregisterHotKey(None, 1);
+            }
+        })
+        .map_err(|_| "Cannot start the shortcut listener.")?;
+    let tid = rx
+        .recv()
+        .map_err(|_| "Windows could not reserve Ctrl+Alt+N. Another app may already use it.")?;
+    Ok(Registration(tid, Some(worker)))
+}
+
+const CLASS: &str = r"Software\Classes\NoteStackX.Document";
+const EXTENSIONS: [&str; 4] = [".nsx", ".nsxd", ".txt", ".md"];
+
+fn command(exe: &std::path::Path) -> Result<String, String> {
+    let path = exe
+        .to_str()
+        .ok_or("The executable path is not valid Unicode.")?;
+    if path.contains(['"', '\0', '%']) {
+        return Err("Move the application to a path without quotes or percent signs first.".into());
+    }
+    Ok(format!("\"{path}\" -- \"%1\""))
+}
+
+fn set_string(root: HKEY, key: &str, data: &str) -> windows::core::Result<()> {
+    let value = HSTRING::from(data);
+    // SAFETY: HSTRING provides a trailing NUL, and the length here is bytes.
+    unsafe {
+        RegSetKeyValueW(
+            root,
+            &HSTRING::from(key),
+            None,
+            REG_SZ.0,
+            Some(value.as_ptr().cast()),
+            ((value.len() + 1) * 2) as u32,
+        )
+        .ok()
+    }
+}
+
+fn register(root: HKEY, enable: bool, cmd: &str) -> Result<(), String> {
+    let open = format!(r"{CLASS}\shell\open\command");
+    let mut current = vec![0u16; 65536];
+    let mut len = (current.len() * 2) as u32;
+    // SAFETY: registry calls only access our named per-user entries. Buffers,
+    // key names and values stay alive until their synchronous calls return.
+    unsafe {
+        let result = RegGetValueW(
+            root,
+            &HSTRING::from(&open),
+            None,
+            RRF_RT_REG_SZ,
+            None,
+            Some(current.as_mut_ptr().cast()),
+            Some(&mut len),
+        );
+        if result == ERROR_SUCCESS {
+            if String::from_utf16_lossy(&current[..(len as usize / 2).saturating_sub(1)]) != cmd {
+                return Err(
+                    "Another copy owns these associations. Remove them from that copy first."
+                        .into(),
+                );
+            }
+        } else if result != ERROR_FILE_NOT_FOUND {
+            return Err("Cannot read the existing Open with registration.".into());
+        } else if !enable {
+            return Ok(());
+        }
+        if enable {
+            set_string(root, CLASS, "NoteStackX document").map_err(|e| e.to_string())?;
+            set_string(root, &open, cmd).map_err(|e| e.to_string())?;
+        }
+        for ext in EXTENSIONS {
+            let key = HSTRING::from(format!(r"Software\Classes\{ext}\OpenWithProgids"));
+            let name = w!("NoteStackX.Document");
+            let status = if enable {
+                RegSetKeyValueW(root, &key, name, REG_NONE.0, None, 0)
+            } else {
+                RegDeleteKeyValueW(root, &key, name)
+            };
+            if status != ERROR_SUCCESS && (enable || status != ERROR_FILE_NOT_FOUND) {
+                return Err(format!(
+                    "Could not update the Open with entry for {ext}. Retry to finish."
+                ));
+            }
+        }
+        if !enable {
+            for suffix in [r"\shell\open\command", r"\shell\open", r"\shell", ""] {
+                let result = RegDeleteKeyW(root, &HSTRING::from(format!("{CLASS}{suffix}")));
+                if result != ERROR_FILE_NOT_FOUND {
+                    result.ok().map_err(|e| e.to_string())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn associations(enable: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    register(HKEY_CURRENT_USER, enable, &command(&exe)?)?;
+    // SAFETY: association-change notifications have no item pointers.
+    unsafe {
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+    }
+    Ok(())
+}
+
+#[test]
+fn explorer_arguments_are_quoted_and_literal() {
+    assert_eq!(
+        command(std::path::Path::new(r"C:\My Tools\NoteStackX.exe")).unwrap(),
+        r#""C:\My Tools\NoteStackX.exe" -- "%1""#
+    );
+    assert!(command(std::path::Path::new(r"C:\%1\test.exe")).is_err());
+}
+
+#[test]
+fn explorer_entries_in_a_disposable_private_hive() {
+    let temp = tempfile::tempdir().unwrap();
+    let hive = HSTRING::from(temp.path().join("classes.dat").as_os_str());
+    let mut root = HKEY::default();
+    // SAFETY: private file-backed hive in a fresh temp directory, never HKCU.
+    unsafe {
+        RegLoadAppKeyW(&hive, &mut root, KEY_ALL_ACCESS.0, REG_PROCESS_APPKEY, None)
+            .ok()
+            .unwrap();
+    }
+    let original = command(std::path::Path::new(r"C:\Fixture folder\NoteStackX.exe")).unwrap();
+    register(root, true, &original).unwrap();
+    register(root, true, &original).unwrap();
+    assert!(register(root, false, "another installation").is_err());
+    register(root, false, &original).unwrap();
+    register(root, true, "another installation").unwrap();
+    register(root, false, "another installation").unwrap();
+    // SAFETY: close the only owned handle after all synchronous calls.
+    unsafe {
+        RegCloseKey(root).ok().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "Windows thread-message integration using a temporary Ctrl+Alt+F24 reservation"]
+fn hotkey_dispatch_and_unregister() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let key = VK_F24.0.into();
+    let listener = listen(
+        key,
+        Box::new(move || {
+            let _ = tx.send(());
+        }),
+    )
+    .unwrap();
+    assert!(listen(key, Box::new(|| {})).is_err());
+    // SAFETY: send only a synthetic hotkey message to this test's own
+    // thread queue. No desktop input is generated.
+    unsafe {
+        PostThreadMessageW(listener.0, WM_HOTKEY, WPARAM(1), LPARAM(0)).unwrap();
+    }
+    rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+    drop(listener);
+    drop(listen(key, Box::new(|| {})).unwrap());
+}

@@ -1,0 +1,7 @@
+/target/
+/dist/
+**/NoteStackX-data/
+*.sqlite3
+*.sqlite3-*
+session.lock
+

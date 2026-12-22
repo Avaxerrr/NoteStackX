@@ -1,0 +1,17 @@
+name: Windows desktop checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Lint
+        run: cargo clippy --workspace --release --all-targets --locked -- -D warnings
+      - name: Test and build
+        shell: pwsh
+        run: ./scripts/package.ps1
+

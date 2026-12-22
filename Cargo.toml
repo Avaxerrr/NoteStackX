@@ -1,0 +1,19 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+default-members = ["crates/notestackx"]
+exclude = ["vendor/iced_tiny_skia", "vendor/cosmic-text", "vendor/iced_graphics"]
+
+[patch.crates-io]
+# Use shaped row heights for editor selection and highlighting.
+iced_graphics = { path = "vendor/iced_graphics" }
+# Bound editor line caches.
+cosmic-text = { path = "vendor/cosmic-text" }
+# Bound fragmented software repaints.
+iced_tiny_skia = { path = "vendor/iced_tiny_skia" }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
