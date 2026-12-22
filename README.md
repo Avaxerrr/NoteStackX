@@ -4,7 +4,11 @@ NoteStackX is a Windows desktop text editor built with Rust and Iced. It starts 
 
 ## Start here
 
-For a per-user installation on Windows x64, run **NoteStackX-Setup.exe**. Choose your shortcuts and [file types for Explorer](docs/GUIDE.md#choose-file-types), then select **Install**. You can also extract the portable ZIP. The GPU and Compact builds are portable.
+[Download NoteStackX for Windows x64](https://github.com/Avaxerrr/NoteStackX/releases/latest)
+
+For a per-user installation on Windows x64, run **NoteStackX-Setup.exe**. Choose your shortcuts and [file types for Explorer](docs/GUIDE.md#choose-file-types), then select **Install**. For a portable copy with the guides, extract **NoteStackX-Windows-x64.zip**. The GPU and Compact editions are experimental portable builds.
+
+The v0.1.0 binaries are unsigned. Windows may display a publisher warning. The release includes **SHA256SUMS.txt** so you can check your download with `Get-FileHash` in PowerShell.
 
 On Windows, launching NoteStackX again brings the existing window forward. Files open in that window as tabs. Reopening a file selects its tab and keeps unsaved edits. Use `--private` for a separate window without session recovery.
 
@@ -43,6 +47,10 @@ cargo run --locked --release
 ```
 
 Run `./scripts/package.ps1` in PowerShell to test the workspace and create a standalone Windows executable and a ZIP with the guides in `dist`. Add `-Gpu` or `-CompactGpu` to build one of the [experimental GPU variants](docs/GUIDE.md). The standard build uses software rendering.
+
+To reproduce the v0.1.0 installer, copy the contents of the [pinned installer directory](https://github.com/Avaxerrr/NoteStackX/tree/3c885f4d771cf17445a71ea6eba3aac9aa3932c6/installer) into a folder named `SetupWeave` inside the editor checkout. After packaging the standard editor, run `./SetupWeave/build-notestackx.ps1`. The result is `SetupWeave/dist/NoteStackX-Setup.exe`. To package all editions with this snapshot, run `./scripts/release.ps1 -SetupWeaveRoot ./SetupWeave`.
+
+For development with the standalone SetupWeave workspace, place it alongside the editor checkout and run `../SetupWeave/build-notestackx.ps1 -EditorRoot .` after packaging the standard editor.
 
 NoteStackX runs without an installer or a cloud account. This is a development release. Keep independent backups of important files.
 

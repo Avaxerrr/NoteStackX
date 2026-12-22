@@ -1,0 +1,51 @@
+name: Prepare SetupWeave
+description: Check a pinned installer workspace before packaging the editor
+inputs:
+  revision:
+    description: Full commit SHA from the public Avaxerrr/SetupWeave repository
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Validate installer revision
+      if: inputs.revision != ''
+      shell: pwsh
+      env:
+        REVISION: ${{ inputs.revision }}
+      run: |
+        if ($env:REVISION -notmatch '^[0-9a-f]{40}$') { throw 'SETUPWEAVE_REF must be a full commit SHA.' }
+    - name: Check out SetupWeave
+      if: inputs.revision != ''
+      uses: actions/checkout@v4
+      with:
+        repository: Avaxerrr/SetupWeave
+        ref: ${{ inputs.revision }}
+        path: SetupWeave
+        persist-credentials: false
+    # Keep CI usable before the standalone project is published. Only the
+    # installer directory from the last bundled revision is used.
+    - name: Check out the bundled installer snapshot
+      if: inputs.revision == ''
+      uses: actions/checkout@v4
+      with:
+        ref: 3c885f4d771cf17445a71ea6eba3aac9aa3932c6
+        sparse-checkout: installer
+        path: target/setupweave-snapshot
+        persist-credentials: false
+    - name: Prepare local installer snapshot
+      if: inputs.revision == ''
+      shell: pwsh
+      run: |
+        Copy-Item -LiteralPath target/setupweave-snapshot/installer -Destination SetupWeave -Recurse
+    - name: Check installer workspace
+      shell: pwsh
+      working-directory: SetupWeave
+      run: |
+        "SETUPWEAVE_ROOT=$PWD" >> $env:GITHUB_ENV
+        "NOTESTACKX_ROOT=$env:GITHUB_WORKSPACE" >> $env:GITHUB_ENV
+        cargo fmt --all -- --check
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cargo clippy --workspace --release --all-targets --locked -- -D warnings
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cargo test --workspace --release --locked

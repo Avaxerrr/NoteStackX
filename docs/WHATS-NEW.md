@@ -1,9 +1,13 @@
-Install the standard Windows x64 edition offline with NoteStackX Setup. Choose shortcuts and individual file types for Open with. Setup can open Windows Settings so you can confirm defaults. Explorer icons distinguish plain text, Markdown, rich notes, source code and configuration files. The setup wizard uses a smaller window and more compact controls.
+NoteStackX v0.1.0 is the first public release for Windows x64.
 
-Open files from Explorer in the existing NoteStackX window. Reopening a document selects its tab and keeps unsaved edits. Use `--private` for an independent window.
+Run NoteStackX-Setup.exe for a per-user installation with shortcuts and Explorer integration. Choose which file types to register, then confirm your defaults in Windows Settings.
 
-Edit formatted Markdown directly, switch to Source or Split, and use Reading Mode for a read-only view.
+For a portable copy with the guides, extract NoteStackX-Windows-x64.zip and launch NoteStackX.exe. The GPU and Compact editions are experimental alternatives.
 
-Create rich notes with embedded pictures, preview printed pages and recover open tabs after a restart.
+Open files in tabs, pick up unsaved drafts after a restart and compare two documents side by side. Use Ctrl+S to save changes to the original file.
 
-Check public GitHub releases and read the MIT License in About & updates. No sign-in is required. Startup checks are off by default.
+Edit formatted Markdown directly, switch to Source or Split, or use Reading Mode. Rich notes support embedded pictures and paragraph styles. Code files have syntax highlighting.
+
+Check for updates in View → About & updates. Startup checks are off by default.
+
+These builds are unsigned. Windows may show a publisher warning. SHA256SUMS.txt lists checksums for the downloads.

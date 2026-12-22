@@ -23,12 +23,9 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint release builds
         run: cargo clippy --release --workspace --all-features --all-targets --locked -- -D warnings
-      - name: Check installer formatting
-        run: cargo fmt --manifest-path installer/Cargo.toml --all -- --check
-      - name: Lint installer
-        run: cargo clippy --manifest-path installer/Cargo.toml --workspace --release --all-targets --locked -- -D warnings
-      - name: Test installer
-        run: cargo test --manifest-path installer/Cargo.toml --workspace --release --locked
+      - uses: ./.github/actions/setupweave
+        with:
+          revision: ${{ vars.SETUPWEAVE_REF }}
       - name: Test and package all Windows x64 variants
         shell: pwsh
         run: |

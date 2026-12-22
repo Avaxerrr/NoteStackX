@@ -1,8 +1,14 @@
 # Assemble the files consumed by the Windows release workflow.
 [CmdletBinding()]
-param([string]$Tag, [switch]$VerifyOnly)
+param([string]$Tag, [switch]$VerifyOnly, [string]$SetupWeaveRoot = $env:SETUPWEAVE_ROOT)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+if (!$SetupWeaveRoot) { $SetupWeaveRoot = Join-Path $root '../SetupWeave' }
+if (!(Test-Path -LiteralPath (Join-Path $SetupWeaveRoot 'build-notestackx.ps1') -PathType Leaf)) {
+    throw 'Place SetupWeave beside the editor checkout or pass -SetupWeaveRoot with its path.'
+}
+$SetupWeaveRoot = (Resolve-Path -LiteralPath $SetupWeaveRoot).Path
+$previousEditorRoot = $env:NOTESTACKX_ROOT
 Push-Location -LiteralPath $root
 try {
     $metadata = cargo metadata --no-deps --locked --format-version 1
@@ -19,7 +25,8 @@ try {
         & ./scripts/package.ps1 -Gpu
         & ./scripts/package.ps1 -CompactGpu
         & ./scripts/package.ps1
-        & ./installer/build-notestackx.ps1
+        $env:NOTESTACKX_ROOT = $root
+        & (Join-Path $SetupWeaveRoot 'build-notestackx.ps1')
     }
     $names = @('NoteStackX','NoteStackX-GPU','NoteStackX-Compact')
     $assets = Join-Path $root 'target/release-assets'
@@ -53,7 +60,7 @@ try {
         "$hash  $($exe.Name)"
         "$((Get-FileHash -Algorithm SHA256 -LiteralPath $zip.FullName).Hash.ToLowerInvariant())  $($zip.Name)"
     }
-    $setup = Get-Item -LiteralPath 'installer/dist/NoteStackX-Setup.exe'
+    $setup = Get-Item -LiteralPath (Join-Path $SetupWeaveRoot 'dist/NoteStackX-Setup.exe')
     if ($setup.VersionInfo.ProductName -cne 'NoteStackX' -or $setup.VersionInfo.ProductVersion -cne $version -or $setup.Length -gt 64MB) {
         throw 'Unexpected setup metadata'
     }
@@ -68,4 +75,7 @@ try {
         $checksums | Set-Content -LiteralPath (Join-Path $assets 'SHA256SUMS.txt') -Encoding ascii
     }
     Write-Output "Verified $($checksums.Count) release files for v$version"
-} finally { Pop-Location }
+} finally {
+    $env:NOTESTACKX_ROOT = $previousEditorRoot
+    Pop-Location
+}

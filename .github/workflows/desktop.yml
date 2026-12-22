@@ -19,13 +19,10 @@ jobs:
       - name: Test and build
         shell: pwsh
         run: ./scripts/package.ps1
-      - name: Check installer formatting
-        run: cargo fmt --manifest-path installer/Cargo.toml --all -- --check
-      - name: Lint installer
-        run: cargo clippy --manifest-path installer/Cargo.toml --workspace --release --all-targets --locked -- -D warnings
-      - name: Test installer
-        run: cargo test --manifest-path installer/Cargo.toml --workspace --release --locked
+      - uses: ./.github/actions/setupweave
+        with:
+          revision: ${{ vars.SETUPWEAVE_REF }}
       - name: Package and exercise setup in isolation
         shell: pwsh
-        run: ./installer/build-notestackx.ps1
+        run: ./SetupWeave/build-notestackx.ps1
 
