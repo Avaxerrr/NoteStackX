@@ -17,7 +17,7 @@ runs:
         if ($env:REVISION -notmatch '^[0-9a-f]{40}$') { throw 'SETUPWEAVE_REF must be a full commit SHA.' }
     - name: Check out SetupWeave
       if: inputs.revision != ''
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: Avaxerrr/SetupWeave
         ref: ${{ inputs.revision }}
@@ -27,7 +27,7 @@ runs:
     # installer directory from the last bundled revision is used.
     - name: Check out the bundled installer snapshot
       if: inputs.revision == ''
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         ref: 3c885f4d771cf17445a71ea6eba3aac9aa3932c6
         sparse-checkout: installer
