@@ -20,6 +20,8 @@ For live editing, use `npm run dev`. To refresh the static preview after changes
 
 Run `npm test` for the release links and size labels. With the preview running, use `npm run check:ui` for browser tests. These use Edge on Windows and Playwright Chromium elsewhere. Override `PREVIEW_URL` for a different address. The tests cover seven viewport sizes and include automated accessibility checks in both themes.
 
-## Updating downloads
+## Deployment
 
-The release tag, file names and byte counts in [downloads.mjs](src/downloads.mjs) correspond to a specific [NoteStackX release](https://github.com/Avaxerrr/NoteStackX/releases). Update them together and check each file before publishing. The offline build does not query the GitHub API. Only the generated `dist/` folder contains the site for hosting.
+The [Pages workflow](../.github/workflows/website.yml) publishes [the website](https://avaxerrr.github.io/NoteStackX/) after a website change on main, a stable release, or a manual run on main. Only the static files in `website/dist/` are deployed.
+
+Pages builds set `NSX_LIVE_RELEASE=1` to fetch the latest stable release metadata from GitHub at build time. A missing download or invalid version stops the build. Local builds use the [offline snapshot](src/downloads.mjs) unless the same variable is set. When changing release filenames, update the snapshot, matching logic and tests together.

@@ -2,7 +2,9 @@ name: Windows desktop checks
 on:
   push:
     branches: ["**"]
+    paths-ignore: ['website/**', '.github/workflows/website.yml']
   pull_request:
+    paths-ignore: ['website/**', '.github/workflows/website.yml']
 permissions:
   contents: read
 jobs:
@@ -25,4 +27,3 @@ jobs:
       - name: Package and exercise setup in isolation
         shell: pwsh
         run: ./SetupWeave/build-notestackx.ps1
-

@@ -2,7 +2,7 @@
 
 <h1 align="center">NoteStackX</h1>
 
-<p align="center">A lightweight Windows editor for quick notes, Markdown and code.<br>Built with Rust and Iced.</p>
+<p align="center">A lightweight Windows editor for quick notes, Markdown and code.<br>Built with Rust and Iced. · <a href="https://avaxerrr.github.io/NoteStackX/">Website</a></p>
 
 <p align="center">
   <a href="https://github.com/Avaxerrr/NoteStackX/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Avaxerrr/NoteStackX?color=7054df"></a>
