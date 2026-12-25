@@ -1,0 +1,7 @@
+NoteStackX icon and editor screenshots — NoteStackX (MIT, see LICENSE).
+The rich note screenshot uses a fictional travel journal.
+Stationery and keyboard illustrations created with OpenAI image generation.
+Inter — Inter Project Authors (inter-license.txt)
+Newsreader — Newsreader Project Authors (newsreader-license.txt)
+Lucide — Lucide Contributors (lucide-license.txt)
+GitHub mark — GitHub Octicons (octicons-license.txt)

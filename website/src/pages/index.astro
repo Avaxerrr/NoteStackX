@@ -1,0 +1,124 @@
+---
+import {ArrowRight,ArrowUpRight,ChevronDown,Download,FileText,FileCode2,FileArchive,AppWindow,FileDown,Columns2,History,LockKeyhole,Usb,Menu,X,Moon,Sun,Maximize2,Plus,Search} from '@lucide/astro';
+import octicons from '@primer/octicons';
+import {repo,version,release,editions} from '../downloads.mjs';
+import '../style.css';
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const guide = repo+'/blob/main/docs/';
+const tabs = [
+  {id:'markdown',label:'Markdown',icon:Columns2,alt:'A weekend on the coast in NoteStackX, with Markdown source and formatted text side by side',title:'See both sides of the page.',body:'Write directly in formatted text or keep the syntax beside a live preview. Switch to Reading Mode for a final pass.',keys:['Ctrl','Shift','M'],action:'Toggle split view'},
+  {id:'notes',label:'Rich notes',icon:FileText,alt:'A travel journal with styled headings and a numbered photo list in NoteStackX',title:'Give your notes a little structure.',body:'Mix typefaces, add color and embed photos. A rich .nsx file keeps your text, formatting and pictures together.',keys:['Ctrl','P'],action:'Preview printed pages'},
+  {id:'code',label:'Code',icon:FileCode2,alt:'Rust source with syntax highlighting, indentation guides and fold controls in the light theme',title:'Find your way through a file.',body:'Jump to a symbol, fold a block of code or edit several lines with multiple cursors. Choose a language in the status bar.',keys:['Ctrl','Shift','O'],action:'Open the outline'}
+];
+const features = [
+  [History,'Resume a draft','Close the window and reopen your tabs later, including unfinished notes. Press Ctrl+S to save a file.','FILE-OPTIONS.md','Saving and recovery'],
+  [LockKeyhole,'Work offline','Your notes stay on your device. Markdown won’t fetch a remote image until you approve that image.','IMAGES.md','Image controls'],
+  [Usb,'Take it with you','Carry the portable editor and its data folder on a USB drive. Your drafts, settings and history travel together.','GUIDE.md#portable-edition','Portable guide']
+];
+const shortcuts = [
+ ['Search commands','Ctrl Shift P'], ['New text tab','Ctrl N'], ['New Markdown tab','Ctrl Shift N'], ['Toggle Markdown split view','Ctrl Shift M'], ['Jump to a heading or symbol','Ctrl Shift O'], ['Open recent files and history','Ctrl Shift H'], ['Quick note when enabled','Ctrl Alt N'], ['Toggle a task','Ctrl Enter'], ['Find and replace','Ctrl H'], ['Go to line','Ctrl G'], ['Print preview','Ctrl P'], ['Duplicate a line or selection','Ctrl D'], ['Fold a code block','Ctrl ['], ['Add a cursor below','Ctrl Shift J'], ['Save as','Ctrl Shift S'], ['Reopen a closed clean tab','Ctrl Shift T']
+];
+const questions = [
+ ['Is NoteStackX free?', 'Yes. NoteStackX is open source under the MIT license. The Windows installer and portable editions include the same editing tools.'],
+ ['Do I need to save before closing?', 'When you close a regular window, NoteStackX keeps your open tabs and drafts for the next session. Use Ctrl+S to write a document to a file. A private window skips session recovery.'],
+ ['Are drafts encrypted?', 'Recovery data is unencrypted by default. Enable Windows account protection in Settings → Saving if you want protected drafts. You’ll need the original Windows account and keys to read them.'],
+ ['How do I move my portable copy?', 'Close NoteStackX, then copy the executable and the NoteStackX-data folder together. Files you saved elsewhere stay in their original locations. Move those separately if you need them.'],
+ ['How do updates work?', 'Choose View → About & updates to check GitHub for a stable release. Startup checks are off by default. You decide when to download and apply an update.'],
+ ['Why does Windows show an unknown publisher?', 'The Windows builds are unsigned. You can compare the SHA-256 hash from PowerShell’s Get-FileHash command with the entry for your file in SHA256SUMS.txt on GitHub.']
+];
+const icons = [AppWindow, FileDown, FileArchive];
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>NoteStackX — A lightweight Windows editor for notes, Markdown and code</title>
+  <meta name="description" content="Write notes, preview Markdown and edit code in a free, lightweight Windows editor. Work offline and reopen drafts where you left off."/>
+  <link rel="icon" type="image/png" href={base+'icon.png'}/>
+  <noscript><style>.theme,.tabs,.menu,.zoom,.shortcut-search{display:none!important} #links{display:flex;position:static;width:100%;order:4;justify-content:space-between}header{flex-wrap:wrap;height:auto!important;padding-block:18px}</style></noscript>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="wrap" id="home">
+    <a class="brand" href="#home"><img src={base+'icon.png'} width="36" height="36" alt=""/>NoteStackX</a>
+    <nav id="links" aria-label="Main"><a href="#features">Features</a><a href="#shortcuts">Shortcuts</a><a href="#downloads">Downloads</a><a href="#faq">FAQ</a></nav>
+    <div class="utilities">
+      <a class="github" href={repo} aria-label="GitHub repository"><Fragment set:html={octicons['mark-github'].toSVG({height:20})}/><span>GitHub</span><ArrowUpRight size={15}/></a>
+      <button type="button" class="theme" aria-label="Dark theme" aria-pressed="false"><Moon size={20}/><Sun size={20}/></button>
+      <button type="button" aria-label="Navigation" class="menu" aria-controls="links" aria-expanded="false"><Menu/><X/></button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="intro">
+        <div class="art pad" aria-hidden="true"><img src={base+'pad.webp'} alt=""/>
+          <svg viewBox="0 0 120 100" class="accent"><path d="M30 23l9 22M9 50l19 6m28-24-2 12"/></svg>
+        </div>
+        <div class="art keys" aria-hidden="true"><img src={base+'keys.webp'} alt=""/>
+          <svg viewBox="0 0 100 100" class="sparkle"><path d="M38 4Q41 33 68 36Q41 40 38 68Q35 40 8 36Q35 33 38 4Z"/><path d="M77 49Q79 65 94 67Q79 68 77 85Q75 68 60 67Q75 65 77 49Z"/></svg>
+        </div>
+        <a class="version" href={release}><span></span>{version}<i></i>What’s new <ArrowRight size={14}/></a>
+        <h1>A lighter way to <em>write.<svg viewBox="0 0 230 20" aria-hidden="true"><path d="M4 16C57 1 146 -1 225 8C170 6 67 12 4 19Z"/></svg></em></h1>
+        <p class="lead">A fast, offline Windows editor for notes, Markdown, and code.<br/> Open a tab, start typing, and pick up where you left off.</p>
+        <div class="actions">
+          <a class="primary" href={editions[0].url}><svg width="18" height="18" viewBox="0 0 19 19" fill="currentColor" aria-hidden="true"><path d="M0 0h9v9H0zm10 0h9v9h-9zM0 10h9v9H0zm10 0h9v9h-9z"/></svg>Download for Windows</a>
+          <details class="portable">
+            <summary><Download size={18}/>Portable<ChevronDown size={16}/></summary>
+            <div>{editions.slice(1).map(({url,name,size})=><a href={url}>{name}<small>{size}</small></a>)}</div>
+          </details>
+        </div>
+        <p class="fine">Windows x64 <span>·</span> Free and open source <span>·</span> {editions[0].size}</p>
+      </div>
+      <div id="features" class="showcase">
+        <div role="tablist" class="tabs" aria-label="Editor previews">
+          {tabs.map(({id,label,icon:Icon},i)=><button type="button" role="tab" id={'tab-'+id} aria-selected={i===0?'true':'false'} aria-controls={'view-'+id} tabindex={i? -1:0}><Icon size={18}/>{label}</button>)}
+        </div>
+        {tabs.map(({id,label,title,body,alt,keys,action},i)=>
+          <div class="panel" id={'view-'+id} role="tabpanel" aria-labelledby={'tab-'+id} hidden={i!==0}>
+            <div class="frame">
+              <img class="capture" src={base+id+'.png'} alt={alt} width="1350" height="830" fetchpriority={i?'low':'high'}/>
+              <button type="button" class="zoom" aria-label={'Enlarge '+label+' screenshot'}><Maximize2 size={18}/></button>
+            </div>
+            <div class="caption">
+              <h2>{title}</h2>
+              <p>{body}</p>
+              <span class="hint">{keys.map(key=><kbd>{key}</kbd>)}{action}</span>
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+    <section class="wrap benefits" aria-label="Writing with NoteStackX">
+      {features.map(([Icon,title,body,path,label])=><article><div><Icon size={25}/></div><h3>{title}</h3><p>{body}</p><a href={guide+path}>{label}<ArrowUpRight size={15}/></a></article>)}
+    </section>
+    <section class="shortcuts" id="shortcuts">
+      <div class="wrap split">
+        <div><h2>Keep your hands<br/> on the <em>keyboard.</em></h2><p>Search for an action or key combination. Inside NoteStackX, press Ctrl+Shift+P to find a command.</p><a href={guide+'GUIDE.md'}>Full user guide <ArrowUpRight size={16}/></a></div>
+        <div class="commands">
+          <label class="shortcut-search"><Search size={19}/><input type="search" placeholder="Find a shortcut…" aria-label="Find a shortcut"/></label>
+          <ul tabindex="0" aria-label="Keyboard shortcuts">{shortcuts.map(([name,keys])=><li>{name}<span>{keys.split(' ').map(k=><kbd>{k}</kbd>)}</span></li>)}</ul>
+          <p role="status"></p>
+        </div>
+      </div>
+    </section>
+    <section class="wrap downloads" id="downloads">
+      <h2>Get <em>NoteStackX.</em></h2><p>Choose one edition for Windows x64. All three downloads are free.</p>
+      <div class="editions">
+        {editions.map(({url,name,size,copy},i)=>{const Icon=icons[i];return <a href={url}><Icon size={25}/><h3>{name}</h3><p>{copy}</p><span><Download size={17}/>Download <small>{size}</small></span></a>})}
+      </div>
+      <p class="notice">Unsigned Windows builds · <a href={release}>Release notes and checksums for {version}<ArrowUpRight size={15}/></a></p>
+    </section>
+    <section class="wrap split faq" id="faq">
+      <div><h2>Common questions</h2><a href={repo+'/issues'}>Report an issue <ArrowUpRight size={16}/></a></div>
+      <div>{questions.map(([q,a])=><details><summary>{q}<Plus size={19}/></summary><p>{a}</p></details>)}</div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#home"><img src={base+'icon.png'} alt="" width="29" height="29"/>NoteStackX</a>
+    <a href={repo}>GitHub</a><a href={guide+'GUIDE.md'}>Guide</a><a href={release}>Releases</a><a href={repo+'/blob/main/LICENSE'}>MIT license</a><a href={base+'credits.txt'}>Credits</a>
+  </footer>
+  <dialog aria-label="Editor screenshot"><button type="button" aria-label="Close screenshot"><X/></button><img alt=""/></dialog>
+  <script src="../interactions.ts"></script>
+</body>
+</html>
