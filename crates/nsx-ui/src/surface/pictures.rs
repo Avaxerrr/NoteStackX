@@ -26,7 +26,7 @@ impl Hits {
             return None;
         }
         self.visible.iter().find_map(|(index, bounds)| {
-            (bounds.contains(point) && tab.pictures.get(*index).is_some()).then_some(*index)
+            (bounds.contains(point) && tab.inline_image(*index).is_some()).then_some(*index)
         })
     }
 }
@@ -81,8 +81,8 @@ impl Source<'_> {
             for (&index, _) in rich.positions.iter().filter(|&(_, at)| *at == line) {
                 let y = top;
                 top += block;
-                let Some((_, handle @ Handle::Rgba { width, height, .. })) =
-                    self.tab.pictures.get(index)
+                let Some(handle @ Handle::Rgba { width, height, .. }) =
+                    self.tab.inline_image(index)
                 else {
                     continue;
                 };

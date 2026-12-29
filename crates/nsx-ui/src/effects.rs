@@ -20,12 +20,20 @@ fn picker() -> FileDialog {
     FileDialog::new()
         .add_filter("All files", &["*"])
         .add_filter("Text", &["txt", "log"])
+        .add_filter("Delimited text", &["csv", "tsv"])
+        .add_filter("HTML source", &["html", "htm"])
         .add_filter("Markdown", &["md", "markdown"])
         .add_filter("NoteStackX document", &["nsx", "nsxd"])
 }
 pub fn open() -> Task<Msg> {
     work(
-        || Ok(picker().pick_files().unwrap_or_default()),
+        || {
+            Ok(picker()
+                .add_filter("Import documents", &["docx", "rtf", "odt", "xlsx"])
+                .add_filter("PDF reader", &["pdf"])
+                .pick_files()
+                .unwrap_or_default())
+        },
         |res| Msg::Paths(res.unwrap_or_default()),
     )
 }
@@ -83,6 +91,12 @@ impl App {
             return self.update(Msg::Select(t.id));
         }
         let path = std::path::absolute(&path).unwrap_or(path);
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+        {
+            return self.open_pdf(path);
+        }
         let service = self.services.clone();
         let file = path.clone();
         let reload =
@@ -101,11 +115,18 @@ impl App {
         match r {
             Err(e) => self.issue(format!("Could not open {}. {e}", path.display())),
             Ok(loaded) => {
+                let import = nsx_application::ImportKind::detect(&path);
+                let sheet = import == Some(nsx_application::ImportKind::Xlsx);
                 let s = Snapshot {
-                    language: self.services.language(&path),
+                    language: if sheet {
+                        "tsv".into()
+                    } else {
+                        self.services.language(&path)
+                    },
                     text: loaded.text,
                     rich: loaded.rich,
-                    file: Some(loaded.file),
+                    file: import.is_none().then_some(loaded.file),
+                    dirty: import.is_some(),
                     ..Snapshot::default()
                 };
                 if let Some((id, rev)) = reload {
@@ -148,6 +169,21 @@ impl App {
                         self.tabs.clear();
                     }
                     self.add(s);
+                }
+                if import.is_some() {
+                    self.tab_mut().import_name = path
+                        .file_stem()
+                        .map(|s| format!("{} (copy)", s.to_string_lossy()));
+                }
+                if sheet {
+                    self.show_table(true);
+                    self.tell(
+                        "Imported the first visible sheet as TSV. Only stored values are shown.",
+                    );
+                } else if import.is_some() {
+                    self.tell(
+                        "Imported an editable copy. Some formatting and objects may be missing.",
+                    );
                 }
                 self.record_path(&path);
                 self.pending = true;
@@ -241,6 +277,10 @@ impl App {
                 if let Some(i) = self.index(id) {
                     self.record_save(&info.path);
                     let t = &mut self.tabs[i];
+                    t.import_name = None;
+                    if t.file.as_ref().is_none_or(|f| f.path != info.path) {
+                        t.extra_view = crate::formats::View::Source;
+                    }
                     t.history.mark_saved(rev);
                     if !t.manual_language {
                         t.set_language(self.services.language(&info.path), false);
@@ -276,11 +316,11 @@ impl App {
             focus_editor()
         }
     }
-    pub fn export(&self) -> Task<Msg> {
+    pub fn export(&self, word: bool) -> Task<Msg> {
         let rich = self.tab().rich.clone();
         let source = self.tab().source();
         let name = Path::new(&self.tab().title())
-            .with_extension("html")
+            .with_extension(if word { "docx" } else { "html" })
             .to_string_lossy()
             .into_owned();
         let service = self.services.clone();
@@ -291,11 +331,14 @@ impl App {
             .collect();
         work(
             move || {
-                let Some(path) = FileDialog::new()
-                    .add_filter("Web page", &["html"])
-                    .set_file_name(name)
-                    .save_file()
-                else {
+                let dialog = if word {
+                    FileDialog::new()
+                        .set_title("Export a new Word copy • Basic formatting only")
+                        .add_filter("Word document", &["docx"])
+                } else {
+                    FileDialog::new().add_filter("Web page", &["html"])
+                };
+                let Some(path) = dialog.set_file_name(name).save_file() else {
                     return Ok(false);
                 };
                 if all.iter().any(|p| same(p, &path)) {
@@ -303,7 +346,9 @@ impl App {
                         "Export to a different file from the documents currently open.".into(),
                     );
                 }
-                if let Some(styles) = rich {
+                if word {
+                    service.export_docx(&path, &source, rich.as_deref())?;
+                } else if let Some(styles) = rich {
                     service.export_rich(&path, &source, &styles)?;
                 } else {
                     service.export(&path, &source)?;
@@ -407,6 +452,7 @@ impl App {
     pub fn needs_tick(&self) -> bool {
         let t = self.tab();
         self.updates.downloading()
+            || t.media.check_viewport
             || self.notice.is_some()
             || self.autosave_pending()
             || t.stats_dirty

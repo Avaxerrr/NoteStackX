@@ -12,7 +12,26 @@ pub mod printing;
 pub mod rich;
 pub mod updates;
 pub type RichData = std::sync::Arc<rich::Rich>;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImportKind {
+    Docx,
+    Odt,
+    Rtf,
+    Xlsx,
+}
+impl ImportKind {
+    pub fn detect(path: &Path) -> Option<Self> {
+        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "docx" => Some(Self::Docx),
+            "odt" => Some(Self::Odt),
+            "rtf" => Some(Self::Rtf),
+            "xlsx" => Some(Self::Xlsx),
+            _ => None,
+        }
+    }
+}
 mod json;
+pub mod table;
 pub use json::pretty_json;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,6 +52,12 @@ pub struct Spelling {
     pub word: String,
     pub range: Range<usize>,
     pub suggestions: Vec<String>,
+}
+
+/// A read-only snapshot. Rendering is blocking and runs on a worker.
+pub trait PdfDocument: Send + Sync + std::fmt::Debug {
+    fn count(&self) -> u32;
+    fn render(&self, page: u32) -> Result<Vec<u8>, String>;
 }
 
 /// Outgoing ports. Implementations are selected in the executable.
@@ -95,6 +120,20 @@ pub trait Services: Send + Sync + 'static {
         Ok(false)
     }
     fn load(&self, path: &Path) -> Result<Loaded, String>;
+    fn export_docx(
+        &self,
+        _path: &Path,
+        _text: &str,
+        _rich: Option<&rich::Rich>,
+    ) -> Result<(), String> {
+        Err("Word export unavailable.".into())
+    }
+    fn html_preview(&self, _source: &str) -> Result<String, String> {
+        Err("HTML preview unavailable.".into())
+    }
+    fn open_pdf(&self, _path: &Path) -> Result<std::sync::Arc<dyn PdfDocument>, String> {
+        Err("PDF reading requires Windows.".into())
+    }
     fn save(
         &self,
         path: &Path,

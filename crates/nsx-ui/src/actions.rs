@@ -36,14 +36,23 @@ impl App {
                 | Msg::AutoSpell
                 | Msg::Desktop(_)
         );
+        let after_layout = matches!(msg, Msg::Tick);
         let task = self.dispatch(msg);
         let task = self.resume_launches(task);
+        // A pending sort must never change a hidden tab or the document
+        // underneath a save or discard prompt.
+        if (before != self.tab().id || self.prompt.is_some() || self.palette.is_some())
+            && let Some(i) = self.index(before)
+            && let formats::View::Grid(grid) = &mut self.tabs[i].extra_view
+        {
+            grid.cancel_pending();
+        }
         self.reconcile_panes(before);
         self.sync_visual();
         if spelling && let Some(v) = &mut self.visual {
             v.spelling(&self.tabs[self.active]);
         }
-        let task = Task::batch([task, self.refresh_media()]);
+        let task = Task::batch([task, self.refresh_media(after_layout)]);
         self.first_tab = self.tab_window().start;
         if self.dragging.is_some_and(|d| d.id != self.tab().id)
             || self.prompt.is_some()
@@ -79,10 +88,16 @@ impl App {
         if let Updates(action) = msg {
             return self.update_release(action);
         }
+        if let Formats(action @ formats::Action::PdfReady(..)) = msg {
+            return self.format_action(action);
+        }
         if let Desktop(action) = msg {
             return self.desktop_action(action);
         }
         if let Key(key, m) = msg {
+            if self.desktop.pdf.is_some() && self.prompt.is_none() {
+                return self.pdf_key(key);
+            }
             if self.desktop.preview.is_some() && self.prompt.is_none() {
                 return self.preview_key(key, m);
             }
@@ -150,7 +165,8 @@ impl App {
         ) {
             self.close_menu();
         }
-        if self.tab().mode == nsx_application::Mode::Preview
+        if (self.tab().mode == nsx_application::Mode::Preview
+            || matches!(self.tab().extra_view,formats::View::Html(rev,_) if rev==self.tab().history.revision))
             && matches!(
                 msg,
                 Edit(_)
@@ -165,10 +181,11 @@ impl App {
                     | Suggestion(..)
             )
         {
-            self.tell("Exit Reading Mode to edit this note.");
+            self.tell("Return to the editor to make changes.");
             return Task::none();
         }
         match msg {
+            Formats(action) => return self.format_action(action),
             Rich(a) => return self.rich_action(a),
             Desktop(_) | Updates(_) => unreachable!(),
             Tick => return self.tick(),
@@ -295,9 +312,10 @@ impl App {
                 let task = self.saved(id, rev, r);
                 return Task::batch([task, self.picture_after_save(id, rev, ok)]);
             }
-            Export => return self.export(),
+            Export => return self.export(false),
+            ExportWord => return self.export(true),
             Exported(r) => match r {
-                Ok(true) => self.tell("Exported HTML"),
+                Ok(true) => self.tell("Exported a copy"),
                 Ok(false) => {}
                 Err(e) => self.issue(e),
             },

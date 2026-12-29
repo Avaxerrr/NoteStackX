@@ -385,3 +385,50 @@ fn local_picture_in_markdown_preview_uses_requested_thumbnail_only() {
     rich(&mut app, Action::Hide);
     assert_eq!(red(w.paint(&app)), original);
 }
+
+#[test]
+fn embedded_thumbnails_follow_viewport_and_gallery_reuses_them() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let image = tiny_skia::Pixmap::new(10, 10)
+        .unwrap()
+        .encode_png()
+        .unwrap();
+    let mut styles = nsx_application::rich::Rich::default();
+    for line in [250, 1, 500] {
+        styles.positions.insert(styles.images.len(), line);
+        styles.images.push(STANDARD.encode(&image).into());
+    }
+    let mut app = boot(None, true);
+    app.add(Snapshot {
+        rich: Some(styles.into()),
+        text: "line\n".repeat(600),
+        ..Default::default()
+    });
+    let done = workloads::completion(&rt, app.refresh_media(false));
+    send(&mut app, done);
+    let first = app.tab().inline_image(1).unwrap().id();
+    assert!(app.tab().inline_image(0).is_none());
+    assert!(app.tab().inline_image(2).is_none());
+    Window::new(&app).paint(&app);
+    send(&mut app, Msg::Tick);
+    assert!(!app.tab().media.check_viewport);
+    app.tab()
+        .source_offset
+        .set(Some(nsx_application::SourceOffset {
+            line: 240,
+            vertical: 0.,
+            horizontal: 0.,
+        }));
+    let done = workloads::completion(&rt, app.refresh_media(true));
+    send(&mut app, done);
+    assert!(app.tab().inline_image(0).is_some());
+    assert!(app.tab().inline_image(2).is_none());
+    let done = workloads::completion(&rt, app.update(Msg::Rich(Action::View)));
+    send(&mut app, done);
+    assert_eq!(app.tab().pictures.len(), 3);
+    assert_eq!(app.tab().pictures[1].1.id(), first);
+    assert!(app.tab().media.partial.is_empty());
+}

@@ -18,11 +18,30 @@ pub struct Misspelling {
 mod desktop;
 mod offline;
 #[cfg(windows)]
+mod pdf;
+#[cfg(windows)]
 mod printing;
 #[cfg(windows)]
 pub use desktop::{associations, quick_note};
 #[cfg(windows)]
+pub use pdf::Pdf;
+#[cfg(windows)]
 pub use printing::{print, print_styled};
+
+/// SetupWeave fixes the shared destination under this Windows known folder.
+#[cfg(windows)]
+pub fn program_files() -> Result<std::path::PathBuf, String> {
+    use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::*};
+    // SAFETY: the shell returns a null-terminated path owned by the caller.
+    // Copy it before releasing the allocation, including on conversion failure.
+    unsafe {
+        let ptr = SHGetKnownFolderPath(&FOLDERID_ProgramFilesX64, KF_FLAG_DEFAULT, None)
+            .map_err(|e| e.to_string())?;
+        let path = ptr.to_string();
+        CoTaskMemFree(Some(ptr.as_ptr().cast()));
+        path.map(Into::into).map_err(|e| e.to_string())
+    }
+}
 
 /// Prefer the installed provider. Never apply English rules to another locale.
 pub fn spellcheck(text: &str, lang: &str) -> Result<Vec<Misspelling>, String> {

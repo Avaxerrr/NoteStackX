@@ -9,6 +9,7 @@ mod editing;
 mod editor_tools;
 mod effects;
 mod file_options;
+mod formats;
 mod icons;
 mod insert_picture;
 mod markdown_style;
@@ -58,7 +59,15 @@ pub fn run(services: Arc<dyn Services>, paths: Vec<PathBuf>, private: bool) {
         App::update,
         App::view,
     )
-    .title(|a: &App| format!("{} — NoteStackX", a.tab().title()))
+    .title(|a: &App| {
+        format!(
+            "{} — NoteStackX",
+            a.desktop
+                .pdf
+                .as_ref()
+                .map_or_else(|| a.tab().title(), formats::Pdf::title)
+        )
+    })
     .theme(|a: &App| {
         // Leave the native window in automatic mode so Windows continues
         // to deliver theme changes while the app follows the system.
@@ -130,6 +139,8 @@ enum Win {
 }
 #[derive(Debug, Clone)]
 enum Msg {
+    Formats(formats::Action),
+    ExportWord,
     Desktop(desktop::Action),
     Updates(updates::Action),
     Win(Win),
@@ -445,7 +456,7 @@ impl App {
         };
         app.sync_visual();
         let desktop = app.start_desktop();
-        let media = app.refresh_media();
+        let media = app.refresh_media(false);
         (app, Task::batch([task, desktop, media]))
     }
     fn subscriptions(&self) -> Subscription<Msg> {

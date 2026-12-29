@@ -15,6 +15,8 @@ use iced::{
 
 #[path = "menu_tests/desktop.rs"]
 mod desktop_tests;
+#[path = "menu_tests/formats.rs"]
+mod format_tests;
 #[path = "rich/pictures/integration.rs"]
 mod media_tests;
 #[path = "menu_tests/memory.rs"]

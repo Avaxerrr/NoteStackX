@@ -8,7 +8,7 @@ pub(super) fn name(action: &Msg) -> Option<&'static str> {
         New(true) => "markdown",
         Open => "open",
         Save(_) | SaveNsxd => "save",
-        Export => "export",
+        Export | ExportWord => "export",
         Reload(_) => "sync",
         Close(_) => "close",
         Reopen | Panel(crate::Panel::Files) => "history",

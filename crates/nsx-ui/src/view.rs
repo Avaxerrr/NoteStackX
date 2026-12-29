@@ -10,6 +10,11 @@ use iced::{
 impl App {
     pub fn view(&self) -> Element<'_, Msg> {
         let p = app_palette(self.prefs.dark, self.prefs.app_color, self.prefs.accent);
+        if let Some(pdf) = &self.desktop.pdf
+            && self.prompt.is_none()
+        {
+            return self.pdf_view(p, pdf);
+        }
         let mut layout = column![self.titlebar(p)].width(Fill).height(Fill);
         if let Some(preview) = &self.desktop.preview
             && self.prompt.is_none()
@@ -23,6 +28,9 @@ impl App {
             } else if self.tab().language == "md" && self.workspace.companion.is_none() {
                 layout = layout.push(self.formatbar(p)).push(line(p));
             }
+        }
+        if let Some(bar) = self.format_bar(p) {
+            layout = layout.push(bar).push(line(p));
         }
         if let Some(Panel::Find | Panel::Go) = self.panel {
             layout = layout.push(self.search_panel(p)).push(line(p));
@@ -552,6 +560,9 @@ impl App {
         }
         if let Some(visual) = &self.visual {
             return self.source(&visual.tab, p, true);
+        }
+        if let Some(view) = self.format_view(p) {
+            return view;
         }
         if t.mode != Mode::Preview {
             panes = panes.push(self.source(t, p, true));

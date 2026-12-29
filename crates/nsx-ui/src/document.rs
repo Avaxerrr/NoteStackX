@@ -19,6 +19,9 @@ use std::ops::Range;
 type Content = ed::Content<crate::surface::Paint>;
 pub type Id = u64;
 pub struct Tab {
+    /// Display only. Imported originals are never bound as save destinations.
+    pub(crate) import_name: Option<String>,
+    pub(crate) extra_view: crate::formats::View,
     /// An explicit Source choice lasts for this tab. Recovery stores only
     /// the authoritative Markdown, so Source snapshots reopen formatted.
     pub show_source: bool,
@@ -143,6 +146,8 @@ impl Tab {
             s.language = "txt".into();
         }
         let mut t = Self {
+            import_name: None,
+            extra_view: Default::default(),
             id,
             number: if s.number == 0 { id } else { s.number },
             file: s.file,
@@ -200,6 +205,7 @@ impl Tab {
             .as_ref()
             .and_then(|f| f.path.file_name())
             .map(|n| n.to_string_lossy().into_owned())
+            .or_else(|| self.import_name.clone())
             .unwrap_or_else(|| {
                 if self.number == 1 {
                     "Untitled".into()

@@ -72,6 +72,7 @@ impl App {
             || self.quitting
             || self.prompt.is_some()
             || self.desktop.preview.is_some()
+            || self.desktop.pdf.is_some()
             || self.desktop.printing
             || self.desktop.preparing
         {

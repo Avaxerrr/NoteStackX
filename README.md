@@ -31,6 +31,8 @@ Builds are unsigned, so Windows may show a publisher warning. Compare the output
 
 ## What you can do
 
+Version 0.1.2 adds a choice of **Just me** or **All users** on a fresh Windows install. [See the format guide](docs/GUIDE.md#tables-office-files-and-pdf) for CSV and TSV tables, editable Office imports, Word export, offline HTML text preview and the Windows PDF reader.
+
 - **Pick up where you left off.** Close the window with unfinished drafts and reopen your tabs later. Press **Ctrl+S** to write a file.
 - **Write Markdown your way.** Press **Ctrl+Shift+N** for a Markdown tab. Edit formatted text directly, show the syntax, split the view or switch to Reading Mode.
 - **Create rich notes.** Style paragraphs, embed pictures and preview printed pages with **Ctrl+P**.
@@ -64,7 +66,16 @@ cargo run --release --locked
 
 The portable files appear in `dist`. Run `./scripts/package.ps1` without flags to build the standard payload for the installer. The optional `-Gpu` and `-CompactGpu` flags are for local renderer experiments.
 
-To build the installer locally, copy the contents of the [pinned installer directory](https://github.com/Avaxerrr/NoteStackX/tree/3c885f4d771cf17445a71ea6eba3aac9aa3932c6/installer) into a folder named `SetupWeave` inside the editor checkout. Run `./scripts/release.ps1 -SetupWeaveRoot ./SetupWeave` from a clean checkout. The release files go to `target/release-assets`. The script also supports a standalone SetupWeave workspace beside the editor checkout.
+To reproduce the Windows installer from a full Git clone, run these commands at the root of a clean checkout. They apply the installer changes for this release to the pinned source snapshot used by GitHub Actions.
+
+```powershell
+git archive --format=zip -o setupweave-base.zip 3c885f4d771cf17445a71ea6eba3aac9aa3932c6:installer
+Expand-Archive -LiteralPath setupweave-base.zip -DestinationPath SetupWeave
+git apply --directory=SetupWeave scripts/setupweave.patch
+./scripts/release.ps1 -SetupWeaveRoot ./SetupWeave
+```
+
+The release files go to `target/release-assets`. The script also supports a compatible standalone SetupWeave workspace beside the editor checkout.
 
 ## License and acknowledgments
 

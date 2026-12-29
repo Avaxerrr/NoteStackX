@@ -14,6 +14,24 @@ use source::{Source, source_gallery};
 pub(crate) use viewer::LocalPictures;
 
 type Handle = image::Handle;
+type Thumbnails = std::collections::BTreeMap<usize, Handle>;
+
+impl Tab {
+    pub(crate) fn inline_image(&self, index: usize) -> Option<&Handle> {
+        self.pictures
+            .get(index)
+            .map(|(_, h)| h)
+            .or_else(|| self.media.partial.get(&index))
+    }
+    fn nearby(&self, line: usize) -> bool {
+        let top = self
+            .source_offset
+            .get()
+            .map_or(self.scroll.max(0) as usize, |s| s.line);
+        let rows = self.page_rows.get().ceil() as usize;
+        (top.saturating_sub(8)..=top.saturating_add(rows.max(40) + 8)).contains(&line)
+    }
+}
 #[derive(Default)]
 pub(crate) struct Cache {
     pub(crate) gallery: bool,
@@ -25,6 +43,8 @@ pub(crate) struct Cache {
     review: Option<String>,
     scan: Option<u64>,
     rich_failed: bool,
+    pub(crate) partial: Thumbnails,
+    pub(crate) check_viewport: bool,
 }
 impl Cache {
     fn invalidate(&mut self) {
@@ -34,6 +54,8 @@ impl Cache {
         self.review = None;
         self.scan = None;
         self.rich_failed = false;
+        self.partial.clear();
+        self.check_viewport = false;
     }
     fn request(&mut self) -> u64 {
         // Reload may reconstruct a tab with its original ID and revision.
@@ -58,11 +80,11 @@ pub(crate) enum Action {
 #[derive(Debug, Clone)]
 pub(crate) struct Pictures {
     added: Option<(Arc<str>, usize)>,
-    handles: Vec<(String, Handle)>,
+    handles: Thumbnails,
 }
 
 impl App {
-    pub(crate) fn refresh_media(&mut self) -> Task<Msg> {
+    pub(crate) fn refresh_media(&mut self, after_layout: bool) -> Task<Msg> {
         let id = self.tab().id;
         if self.media_owner != Some(id) {
             if let Some(i) = self.media_owner.and_then(|last| self.index(last)) {
@@ -72,6 +94,7 @@ impl App {
             }
             self.media_owner = Some(id);
         }
+        self.tab_mut().media.check_viewport = false;
         if self.quitting || self.prompt.is_some() || self.palette.is_some() {
             return Task::none();
         }
@@ -87,7 +110,18 @@ impl App {
                 && (!rich.positions.is_empty() || t.media.gallery)
                 && t.pictures.len() != rich.images.len()
             {
-                return self.rich_pictures(None, false);
+                // Layout records the actual scroll position during painting.
+                // Recheck it once after input, without polling an idle document.
+                t.media.check_viewport =
+                    !after_layout && rich.positions.keys().any(|&i| t.inline_image(i).is_none());
+                if t.media.gallery
+                    || rich
+                        .positions
+                        .iter()
+                        .any(|(&i, &line)| t.nearby(line) && t.inline_image(i).is_none())
+                {
+                    return self.rich_pictures(None, false);
+                }
             }
             return Task::none();
         }
@@ -269,19 +303,35 @@ impl App {
             self.tell("A note can embed at most eight pictures.");
             return Task::none();
         }
+        let all = add || t.media.gallery;
+        let mut handles = t.media.partial.clone();
+        handles.extend(
+            t.pictures
+                .iter()
+                .enumerate()
+                .map(|(i, (_, h))| (i, h.clone())),
+        );
+        let wanted: Vec<_> = (0..rich.images.len())
+            .filter(|i| all || rich.positions.get(i).is_some_and(|&line| t.nearby(line)))
+            .collect();
         let token = t.media.request();
         let services = self.services.clone();
         effects::work(
             move || {
-                let mut handles = Vec::new();
                 let mut added = None;
                 let mut total = 0;
-                for data in &rich.images {
+                for index in wanted {
+                    if !add && handles.contains_key(&index) {
+                        continue;
+                    }
+                    let data = &rich.images[index];
                     let bytes = STANDARD
                         .decode(data.as_bytes())
                         .map_err(|_| "Invalid picture.")?;
                     total += bytes.len();
-                    handles.push((String::new(), thumbnail(&bytes)?));
+                    if let std::collections::btree_map::Entry::Vacant(slot) = handles.entry(index) {
+                        slot.insert(thumbnail(&bytes)?);
+                    }
                 }
                 if add {
                     let bytes = if let Some(bytes) = input {
@@ -303,7 +353,7 @@ impl App {
                     ) {
                         return Err("Choose a PNG or JPEG for the rich note.".into());
                     }
-                    handles.push((String::new(), thumbnail(&bytes)?));
+                    handles.insert(rich.images.len(), thumbnail(&bytes)?);
                     added = Some((STANDARD.encode(bytes).into(), line));
                 }
                 Ok(Pictures { handles, added })
@@ -350,7 +400,21 @@ impl App {
             self.changed();
         }
         self.tabs[i].media.rich_failed = false;
-        self.tabs[i].pictures = pics.handles;
+        let tab = &mut self.tabs[i];
+        if tab
+            .rich
+            .as_ref()
+            .is_some_and(|r| r.images.len() == pics.handles.len())
+        {
+            tab.pictures = pics
+                .handles
+                .into_values()
+                .map(|h| (String::new(), h))
+                .collect();
+            tab.media.partial.clear();
+        } else {
+            tab.media.partial = pics.handles;
+        }
     }
     pub(crate) fn with_pictures<'a>(&'a self, p: Palette, document: El<'a>) -> El<'a> {
         let t = self.tab();

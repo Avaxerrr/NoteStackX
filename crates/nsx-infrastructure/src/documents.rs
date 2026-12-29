@@ -166,6 +166,36 @@ pub fn load(path: &Path) -> Result<Loaded, String> {
     })
 }
 
+pub fn read_import(path: &Path) -> Result<(Vec<u8>, Stamp), String> {
+    use std::io::Read;
+    const LIMIT: u64 = 32 * 1024 * 1024;
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || meta.len() > LIMIT {
+        return Err("Choose a regular document up to 32 MiB.".into());
+    }
+    let mut bytes = Vec::new();
+    file.take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("Document exceeds 32 MiB.".into());
+    }
+    let stamp = Stamp(Sha256::digest(&bytes).into());
+    Ok((bytes, stamp))
+}
+
+/// Publish the complete export only when the chosen name is still unused.
+pub fn export_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut tmp = NamedTempFile::new_in(path.parent().ok_or("Missing folder.")?)
+        .map_err(|e| e.to_string())?;
+    tmp.write_all(bytes).map_err(|e| e.to_string())?;
+    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+    tmp.persist_noclobber(path)
+        .map_err(|e| format!("Choose a new export filename. {}", e.error))?;
+    Ok(())
+}
+
 fn encode(text: &str, encoding: Encoding, ending: Ending) -> Result<Vec<u8>, String> {
     if text.contains('\0') {
         return Err("Cannot save text containing NUL characters.".into());

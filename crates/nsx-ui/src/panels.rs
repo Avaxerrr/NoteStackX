@@ -155,6 +155,7 @@ impl App {
                 add("Save as…", "@save-as", Msg::Save(true));
                 add("Save as NoteStackX (.nsx)…", "@native", Msg::SaveNsxd);
                 add("Export HTML…", "@export", Msg::Export);
+                add("Export Word copy…", "@word-export", Msg::ExportWord);
                 add(
                     "Print preview…",
                     "@print",

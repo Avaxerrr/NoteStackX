@@ -147,9 +147,13 @@ impl Prepared for Package {
         )?;
         if self.installed {
             let dir = self.target.parent().ok_or(DISK)?;
-            std::process::Command::new(&self.stage)
-                .args(["upgrade", "--interactive", "--dir"])
-                .arg(dir)
+            #[cfg(windows)]
+            let shared = nsx_platform::program_files()?.join("NoteStackX");
+            #[cfg(not(windows))]
+            let shared = std::path::PathBuf::new();
+            let mut installer = std::process::Command::new(&self.stage);
+            upgrade_args(&mut installer, dir, &shared);
+            installer
                 .spawn()
                 .map_err(|_| "Could not start the verified setup. Use Release history.")?;
             return Ok(());
@@ -160,6 +164,15 @@ impl Prepared for Package {
         replace(&self.target, &self.stage, |from, to| {
             fs::hard_link(from, to)
         })
+    }
+}
+
+fn upgrade_args(cmd: &mut std::process::Command, dir: &Path, shared: &Path) {
+    cmd.args(["upgrade", "--interactive"]);
+    if dir.as_os_str().eq_ignore_ascii_case(shared.as_os_str()) {
+        cmd.arg("--all-users");
+    } else {
+        cmd.arg("--dir").arg(dir);
     }
 }
 
@@ -196,6 +209,25 @@ fn replace(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn upgrades_preserve_scope_and_custom_directories() {
+        let shared = Path::new(r"C:\Program Files\NoteStackX");
+        for (dir, machine) in [
+            (r"C:\program files\NoteStackX", true),
+            (r"D:\User Apps\NoteStackX", false),
+            (r"C:\Program Files\NoteStackX-old", false),
+        ] {
+            let mut cmd = std::process::Command::new("setup.exe");
+            upgrade_args(&mut cmd, Path::new(dir), shared);
+            let mut expected = vec!["upgrade", "--interactive"];
+            if machine {
+                expected.push("--all-users")
+            } else {
+                expected.extend(["--dir", dir])
+            }
+            assert_eq!(cmd.get_args().collect::<Vec<_>>(), expected);
+        }
+    }
     #[test]
     fn maintenance_marker_keeps_managed_builds_out_of_portable_updates() {
         let d = tempfile::tempdir().unwrap();

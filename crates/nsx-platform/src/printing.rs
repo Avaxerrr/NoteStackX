@@ -327,6 +327,14 @@ fn temporary_pdf(styled: bool) {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     assert!(data.starts_with(b"%PDF-"));
+    let document = crate::Pdf::open(&data).unwrap();
+    assert_eq!(document.count(), 2);
+    for page in [0, 1, 0] {
+        let png =
+            std::thread::scope(|s| s.spawn(|| document.render(page)).join().unwrap()).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+    }
+    assert!(document.render(2).is_err());
     assert!(data.windows(5).any(|w| w == b"%%EOF"));
     let pdf = String::from_utf8_lossy(&data);
     assert!(pdf.contains("/Count 2") || pdf.contains("/Count\\n2"));

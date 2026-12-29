@@ -65,6 +65,7 @@ entries! {
     "print","Print preview","Ctrl+P",Msg::Desktop(crate::desktop::Action::Preview);
     "dictionary","Personal dictionary","",Msg::Desktop(crate::desktop::Action::Dictionary);
     "export","Export HTML","",Msg::Export;
+    "word-export","Export Word copy (.docx)","",Msg::ExportWord;
     "native","Save as NoteStackX (.nsx)","",Msg::SaveNsxd;
     "theme","Switch light and dark themes","",Msg::Dark;
     "wrap","Toggle word wrap","",Msg::Wrap;

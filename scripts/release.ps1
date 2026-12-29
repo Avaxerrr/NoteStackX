@@ -66,6 +66,12 @@ try {
     if ($setup.VersionInfo.ProductName -cne 'NoteStackX' -or $setup.VersionInfo.ProductVersion -cne $version -or $setup.Length -gt 64MB) {
         throw 'Unexpected setup metadata'
     }
+    # Older bundled installer revisions cannot offer a shared installation.
+    $sandbox = New-Item -ItemType Directory -Path (Join-Path $root ("target/scope-check-" + [guid]::NewGuid()))
+    $result = & $setup.FullName install --sandbox $sandbox.FullName --all-users --dry-run --json | Out-String
+    if ($LASTEXITCODE -ne 0 -or ($result | ConvertFrom-Json).scope -ne 'machine') {
+        throw 'Use a SetupWeave revision with shared installation enabled for NoteStackX.'
+    }
     $checksums += "$((Get-FileHash -Algorithm SHA256 -LiteralPath $setup.FullName).Hash.ToLowerInvariant())  $installer"
     if (!$VerifyOnly) {
         New-Item -ItemType Directory -Path $assets | Out-Null

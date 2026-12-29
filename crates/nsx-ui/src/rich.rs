@@ -186,6 +186,7 @@ impl App {
                     && i < rich.images.len()
                 {
                     rich.remove_image(i);
+                    self.tab_mut().media.partial.clear();
                     if rich.images.is_empty() {
                         self.tab_mut().media.gallery = false;
                     }

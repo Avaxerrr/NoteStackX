@@ -23,8 +23,7 @@ runs:
         ref: ${{ inputs.revision }}
         path: SetupWeave
         persist-credentials: false
-    # Keep CI usable before the standalone project is published. Only the
-    # installer directory from the last bundled revision is used.
+    # Apply the NoteStackX installer changes only to the pinned bundled base.
     - name: Check out the bundled installer snapshot
       if: inputs.revision == ''
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +37,8 @@ runs:
       shell: pwsh
       run: |
         Copy-Item -LiteralPath target/setupweave-snapshot/installer -Destination SetupWeave -Recurse
+        git apply --directory=SetupWeave scripts/setupweave.patch
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
     - name: Check installer workspace
       shell: pwsh
       working-directory: SetupWeave

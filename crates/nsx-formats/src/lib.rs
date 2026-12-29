@@ -6,7 +6,16 @@ use std::{borrow::Cow, path::Path};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 use serde::{Deserialize, Serialize};
 
+pub mod office;
 mod rich;
+
+/// Text-only rendering. Never resolve links or load page resources.
+pub fn html_preview(source: &str) -> Result<String, String> {
+    if source.len() > 2_000_000 {
+        return Err("HTML preview is limited to 2 MB.".into());
+    }
+    html2text::from_read(source.as_bytes(), 96).map_err(|_| "Cannot render this HTML.".into())
+}
 pub use rich::{decode_document, encode_rich, export_rich};
 
 const NSXD_VERSION: u32 = 1;

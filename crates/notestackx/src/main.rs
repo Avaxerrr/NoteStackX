@@ -39,7 +39,39 @@ fn file_info(path: &Path, encoding: Encoding, ending: Ending, stamp: Stamp) -> F
     }
 }
 
+#[cfg(windows)]
+#[derive(Debug)]
+struct WindowsPdf(nsx_platform::Pdf);
+#[cfg(windows)]
+impl nsx_application::PdfDocument for WindowsPdf {
+    fn count(&self) -> u32 {
+        self.0.count()
+    }
+    fn render(&self, index: u32) -> Result<Vec<u8>, String> {
+        self.0.render(index)
+    }
+}
+
 impl Services for Backend {
+    fn export_docx(
+        &self,
+        path: &Path,
+        text: &str,
+        rich: Option<&nsx_application::rich::Rich>,
+    ) -> Result<(), String> {
+        if !has_extension(path, "docx") {
+            return Err("Choose a new .docx filename.".into());
+        }
+        storage::export_new(path, &nsx_formats::office::docx(text, rich)?)
+    }
+    fn html_preview(&self, source: &str) -> Result<String, String> {
+        nsx_formats::html_preview(source)
+    }
+    #[cfg(windows)]
+    fn open_pdf(&self, path: &Path) -> Result<Arc<dyn nsx_application::PdfDocument>, String> {
+        let (bytes, _) = storage::read_import(path)?;
+        Ok(Arc::new(WindowsPdf(nsx_platform::Pdf::open(&bytes)?)))
+    }
     #[cfg(windows)]
     fn listen_launches(
         &self,
@@ -148,6 +180,16 @@ impl Services for Backend {
         Ok(file_info(path, Encoding::Utf8, Ending::Lf, stamp))
     }
     fn load(&self, path: &Path) -> Result<Loaded, String> {
+        if let Some(kind) = nsx_application::ImportKind::detect(path) {
+            let (bytes, stamp) = storage::read_import(path)?;
+            let (text, rich) = nsx_formats::office::import(kind, &bytes)?;
+            return Ok(Loaded {
+                text,
+                rich: rich.map(Arc::new),
+                file: file_info(path, Encoding::Utf8, Ending::Lf, stamp),
+            });
+        }
+        allow_text_destination(path)?;
         let mut rich = None;
         let mut doc = storage::load(path)?;
         if is_notestack_document(path) {
@@ -172,6 +214,7 @@ impl Services for Backend {
         previous: Option<&FileInfo>,
     ) -> Result<FileInfo, String> {
         // Save As can point back to the same file through another spelling.
+        allow_text_destination(path)?;
         // Retain the stale-file check and original encoding in that case.
         let previous = previous.filter(|file| {
             file.path == path
@@ -213,6 +256,7 @@ impl Services for Backend {
         encoding: &str,
         crlf: bool,
     ) -> Result<FileInfo, String> {
+        allow_text_destination(path)?;
         if is_notestack_document(path) {
             return Err("Choose a text file. NoteStackX documents use UTF-8 JSON.".into());
         }
@@ -320,6 +364,16 @@ fn source_ending(source: &str) -> Ending {
         Ending::Lf
     }
 }
+fn allow_text_destination(path: &Path) -> Result<(), String> {
+    if nsx_application::ImportKind::detect(path).is_some()
+        || ["pdf", "doc", "xls", "docm", "xlsm", "pptx"]
+            .iter()
+            .any(|ext| has_extension(path, ext))
+    {
+        return Err("This format cannot be used as a text file. Save a .nsx or .txt copy, or export to a new Word document.".into());
+    }
+    Ok(())
+}
 
 fn arguments(args: impl IntoIterator<Item = OsString>) -> (bool, Vec<PathBuf>) {
     let mut private = false;
@@ -391,6 +445,53 @@ fn main() {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn office_exports_never_replace_an_original_or_fall_back_to_text() {
+        let b = Backend::default();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Draft.DOCX");
+        b.export_docx(&path, "Hello\n世界", None).unwrap();
+        let original = fs::read(&path).unwrap();
+        let imported = b.load(&path).unwrap();
+        assert_eq!(imported.text, "Hello\n世界");
+        assert!(b.export_docx(&path, "changed", None).is_err());
+        assert!(b.save(&path, "changed", Some(&imported.file)).is_err());
+        assert_eq!(fs::read(&path).unwrap(), original);
+        for ext in [
+            "docx", "odt", "rtf", "xlsx", "pdf", "doc", "xls", "docm", "pptx",
+        ] {
+            let path = root.path().join(format!("guard.{ext}"));
+            assert!(b.save(&path, "changed", None).is_err());
+            assert!(
+                b.save_as_text(&path, "changed", None, "UTF-8", false)
+                    .is_err()
+            );
+            assert!(!path.exists());
+        }
+    }
+    #[test]
+    fn table_edits_retain_bom_newlines_quotes_and_conflict_checks() {
+        let backend = Backend::default();
+        let root = tempfile::tempdir().unwrap();
+        for (ext, sep) in [("csv", ","), ("tsv", "\t")] {
+            let path = root.path().join(format!("sample.{ext}"));
+            let data = format!("\u{feff}Code{sep}City\r\n001{sep}\"A{sep}B\"\r\n");
+            fs::write(&path, &data).unwrap();
+            let doc = backend.load(&path).unwrap();
+            let mut table = nsx_application::table::Table::parse(&doc.text, ext == "tsv").unwrap();
+            let mut lines: Vec<_> = doc.text.split('\n').map(str::to_owned).collect();
+            let change = table.edit_cell(&lines[1], 1, 0, "002").unwrap().unwrap();
+            lines[change.line].replace_range(change.columns, &change.replacement);
+            let updated = lines.join("\n");
+            backend.save(&path, &updated, Some(&doc.file)).unwrap();
+            assert_eq!(
+                fs::read_to_string(&path).unwrap(),
+                data.replace("001", "002")
+            );
+            assert!(backend.save(&path, &doc.text, Some(&doc.file)).is_err());
+        }
+    }
 
     #[test]
     fn explicit_text_conversion_keeps_conflict_checks_and_refuses_lossy_outputs() {

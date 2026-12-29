@@ -1,0 +1,2062 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 55a878b..e1a6cee 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -4,6 +4,7 @@ resolver = "3"
+
+ [workspace.package]
+ edition = "2024"
++license = "MIT"
+ publish = false
+
+ [workspace.dependencies]
+diff --git a/build-notestackx.ps1 b/build-notestackx.ps1
+index 99ecba4..9942dc7 100644
+--- a/build-notestackx.ps1
++++ b/build-notestackx.ps1
+@@ -1,7 +1,13 @@
+ # Consumes only the standard edition's publishable ZIP.
+ [CmdletBinding()]
+-param()
++param([string]$EditorRoot = $env:NOTESTACKX_ROOT)
+ $ErrorActionPreference = 'Stop'
++if (!$EditorRoot) { $EditorRoot = Join-Path $PSScriptRoot '../Notepad-Rust' }
++$EditorRoot = (Resolve-Path -LiteralPath $EditorRoot).Path
++$archive = Join-Path $EditorRoot 'dist/NoteStackX-Windows-x64.zip'
++if (!(Test-Path -LiteralPath $archive -PathType Leaf)) {
++    throw 'Run scripts/package.ps1 in NoteStackX first, then set -EditorRoot to that checkout.'
++}
+ Push-Location -LiteralPath $PSScriptRoot
+ $oldIcon = $env:SETUP_ICON
+ $oldProduct = $env:SETUP_PRODUCT
+@@ -10,12 +16,12 @@ try {
+     $null = New-Item -ItemType Directory -Force -Path target,dist
+     $stage = New-Item -ItemType Directory -Path (Join-Path 'target' ("package-" + [guid]::NewGuid()))
+     $source = Join-Path $stage.FullName 'payload'
+-    Expand-Archive -LiteralPath '../dist/NoteStackX-Windows-x64.zip' -DestinationPath $source
++    Expand-Archive -LiteralPath $archive -DestinationPath $source
+     $app = Get-Item -LiteralPath (Join-Path $source 'NoteStackX.exe')
+     $env:SETUP_VERSION = $app.VersionInfo.ProductVersion
+     $env:SETUP_PRODUCT = $app.VersionInfo.ProductName
+     if ($env:SETUP_PRODUCT -cne 'NoteStackX' -or $env:SETUP_VERSION -notmatch '^\d+\.\d+\.\d+$') {throw 'Unexpected application metadata'}
+-    $env:SETUP_ICON = Get-ChildItem -LiteralPath '../target/release/build' -Recurse -Filter 'NoteStackX.ico' -File |
++    $env:SETUP_ICON = Get-ChildItem -LiteralPath (Join-Path $EditorRoot 'target/release/build') -Recurse -Filter 'NoteStackX.ico' -File |
+         Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 -ExpandProperty FullName
+     if (!$env:SETUP_ICON) {throw 'Build the editor using scripts/package.ps1 first.'}
+     $config = Join-Path $stage.FullName 'installer.toml'
+diff --git a/crates/installer-builder/Cargo.toml b/crates/installer-builder/Cargo.toml
+index 9569d14..be79d55 100644
+--- a/crates/installer-builder/Cargo.toml
++++ b/crates/installer-builder/Cargo.toml
+@@ -2,6 +2,7 @@
+ name = "installer-builder"
+ version = "0.1.0"
+ edition.workspace = true
++license.workspace = true
+ publish.workspace = true
+
+ [dependencies]
+diff --git a/crates/installer-core/Cargo.toml b/crates/installer-core/Cargo.toml
+index cb1a97c..a7a7b58 100644
+--- a/crates/installer-core/Cargo.toml
++++ b/crates/installer-core/Cargo.toml
+@@ -2,6 +2,7 @@
+ name = "installer-core"
+ version = "0.1.0"
+ edition.workspace = true
++license.workspace = true
+ publish.workspace = true
+
+ [features]
+diff --git a/crates/installer-core/src/config.rs b/crates/installer-core/src/config.rs
+index 4cbc68d..2ccc8ef 100644
+--- a/crates/installer-core/src/config.rs
++++ b/crates/installer-core/src/config.rs
+@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
+ use std::collections::{BTreeMap, HashSet};
+
+ macro_rules! config_type {
+-    ($name:ident { $($key:ident: $ty:ty),* $(,)? }) => {
++    ($name:ident { $($(#[$attr:meta])* $key:ident: $ty:ty),* $(,)? }) => {
+         #[derive(Debug, Clone, Serialize, Deserialize,PartialEq,Eq)]
+         #[cfg_attr(feature="schema", derive(schemars::JsonSchema))]
+         #[serde(deny_unknown_fields)]
+-        pub struct $name { $(pub $key: $ty),* }
++        pub struct $name { $($(#[$attr])* pub $key: $ty),* }
+     }
+ }
+ config_type!(Config {
+@@ -24,13 +24,27 @@ config_type!(App {
+     name: String,
+     publisher: String,
+     version: Version,
+-    executable: String
++    executable: String,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    allow_machine: bool
+ });
+ config_type!(Shortcuts {
+     start_menu: bool,
+     desktop: bool
+ });
++config_type!(FileVerb {
++    label: String,
++    extensions: Vec<String>,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    single: bool,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    icon: Option<u16>
++});
+ config_type!(ExtensionGroup { name:String, extensions:Vec<String> });
++/// Includes the primary group. The wizard reserves one row per group.
++pub const MAX_GROUPS: usize = 8;
++pub const MAX_EXTENSIONS: usize = 256;
++
+ #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+ #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+ #[serde(deny_unknown_fields)]
+@@ -43,8 +57,15 @@ pub struct Associations {
+     pub groups: Vec<ExtensionGroup>,
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub default_icon: Option<u16>,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub thumbnail_overlays: bool,
+     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+     pub icons: BTreeMap<String, u16>,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub primary_name: Option<String>,
++    // An opt-in static shell verb maps to --<name> followed by one file.
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub verbs: BTreeMap<String, FileVerb>,
+ }
+ impl Associations {
+     pub fn all(&self) -> impl Iterator<Item = &String> {
+@@ -53,7 +74,17 @@ impl Associations {
+             .chain(self.groups.iter().flat_map(|g| &g.extensions))
+     }
+ }
+-config_type!(Appearance { accent: String });
++#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
++#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
++#[serde(rename_all = "lowercase")]
++pub enum Style {
++    Media,
++}
++config_type!(Appearance {
++    accent: String,
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    style: Option<Style>
++});
+ config_type!(Payload { files:Vec<String> });
+
+ #[cfg(feature = "schema")]
+@@ -98,6 +129,10 @@ impl Config {
+             "Unsupported configuration version"
+         );
+         let a = &self.app;
++        ensure!(
++            self.schema_version >= 2 || (!a.allow_machine && self.appearance.style.is_none()),
++            "Machine installs and wizard styles require schema version 2"
++        );
+         ensure!(
+             (3..=90).contains(&a.id.len())
+                 && safe_component(&a.id)
+@@ -130,29 +165,51 @@ impl Config {
+         ensure!(
+             self.schema_version == 2
+                 || (types.groups.is_empty()
++                    && types.verbs.is_empty()
+                     && types.icons.is_empty()
+-                    && types.default_icon.is_none()),
++                    && !types.thumbnail_overlays
++                    && types.default_icon.is_none()
++                    && types.primary_name.is_none()),
+             "File groups and icons require schema version 2"
+         );
++        let valid_label =
++            |s: &str| !s.trim().is_empty() && s.len() <= 32 && !s.chars().any(char::is_control);
++        ensure!(
++            types.groups.len() < MAX_GROUPS,
++            "Specify at most {MAX_GROUPS} groups including the primary group"
++        );
++        ensure!(
++            types.primary_name.as_deref().is_none_or(valid_label)
++                && types
++                    .groups
++                    .iter()
++                    .all(|g| valid_label(&g.name) && !g.extensions.is_empty()),
++            "Each group needs a valid name (up to 32 bytes) and at least one extension"
++        );
++        ensure!(
++            !types.extensions.is_empty()
++                || (!types.enabled && types.groups.is_empty() && types.primary_name.is_none()),
++            "Declare primary extensions before enabling associations or adding groups"
++        );
++        let limit = if self.schema_version == 1 {
++            64
++        } else {
++            MAX_EXTENSIONS
++        };
+         ensure!(
+-            types.groups.len() <= 3
+-                && types.groups.iter().all(|g| !g.name.trim().is_empty()
+-                    && g.name.len() <= 32
+-                    && !g.name.chars().any(char::is_control)
+-                    && (1..=20).contains(&g.extensions.len()))
+-                && (types.groups.is_empty() || (1..=20).contains(&types.extensions.len())),
+-            "Specify up to three additional groups with 1 to 20 extensions each"
++            types.all().count() <= limit,
++            "Specify at most {limit} extensions across all groups"
+         );
+-        let ext = &types.extensions;
+         let mut used = HashSet::new();
+         ensure!(
+-            types.all().count() <= 64
+-                && (!self.associations.enabled || !ext.is_empty())
+-                && types.all().all(|e| (1..=24).contains(&e.len())
+-                    && e.bytes()
+-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+-                    && used.insert(e)),
+-            "Extensions must be unique lowercase names without a dot"
++            types.all().all(|e| (1..=24).contains(&e.len())
++                && (self.schema_version == 2 || !e.contains('-'))
++                && e.split('-').all(|part| !part.is_empty()
++                    && part
++                        .bytes()
++                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
++                && used.insert(e)),
++            "Use unique lowercase letters and digits without a dot. Version 2 also allows internal hyphens."
+         );
+         ensure!(
+             types.icons.keys().all(|e| used.contains(e))
+@@ -163,6 +220,21 @@ impl Config {
+                     .all(|&id| id > 0),
+             "Document icons must reference a declared extension and positive resource ID"
+         );
++        ensure!(
++            types.verbs.len() <= 8
++                && types.verbs.iter().all(|(name, v)| {
++                    !name.is_empty()
++                        && name.len() <= 32
++                        && name.bytes().all(|c| c.is_ascii_lowercase() || c == b'-')
++                        && name.starts_with(|c: char| c.is_ascii_lowercase())
++                        && valid_label(&v.label)
++                        && v.icon != Some(0)
++                        && !v.extensions.is_empty()
++                        && v.extensions.len() <= used.len()
++                        && v.extensions.iter().all(|e| used.contains(e))
++                }),
++            "Use short, lowercase verb switches, labels and declared file types"
++        );
+         ensure!(
+             self.appearance.accent.len() == 7
+                 && self.appearance.accent.starts_with('#')
+diff --git a/crates/installer-runtime/Cargo.toml b/crates/installer-runtime/Cargo.toml
+index 4c32a5e..3188a51 100644
+--- a/crates/installer-runtime/Cargo.toml
++++ b/crates/installer-runtime/Cargo.toml
+@@ -2,6 +2,7 @@
+ name = "installer-runtime"
+ version = "0.1.0"
+ edition.workspace = true
++license.workspace = true
+ publish.workspace = true
+
+ [dependencies]
+diff --git a/crates/installer-runtime/src/engine.rs b/crates/installer-runtime/src/engine.rs
+index e0d4934..f70cd74 100644
+--- a/crates/installer-runtime/src/engine.rs
++++ b/crates/installer-runtime/src/engine.rs
+@@ -87,9 +87,11 @@ impl Receipt {
+     pub fn maintenance(&self) -> PathBuf {
+         self.dir.join(MAINTENANCE)
+     }
+-    pub fn uninstall_command(&self) -> String {
++    pub fn uninstall_command(&self, machine: bool, silent: bool) -> String {
++        let mode = if silent { "--silent" } else { "--interactive" };
++        let scope = if machine { " --all-users" } else { "" };
+         format!(
+-            "\"{}\" uninstall --interactive",
++            "\"{}\" uninstall {mode}{scope}",
+             self.maintenance().display()
+         )
+     }
+@@ -192,13 +194,17 @@ impl Engine {
+     pub fn open(source: PathBuf, host: Host, dir: Option<PathBuf>) -> Result<Self> {
+         let pkg = read_package(&mut File::open(&source)?)?;
+         let c = &pkg.index.config;
++        ensure!(
++            !host.machine || c.app.allow_machine,
++            "This package supports per-user setup only"
++        );
+         let registered = host.location(&c.app.id)?;
+         let work = host.local.join("RustSetup").join(&c.app.id);
+         let pending = transaction::interrupted_dir(&work)?;
+         let dir = dir
+             .or(registered)
+             .or(pending)
+-            .unwrap_or_else(|| host.local.join("Programs").join(&c.app.name));
++            .unwrap_or_else(|| host.default_dir(&c.app.name));
+         safe_dir(&dir)?;
+         let options = Options {
+             start_menu: c.shortcuts.start_menu,
+@@ -237,6 +243,12 @@ impl Engine {
+         &self.pkg.index.config.app
+     }
+     fn check_destination(&self) -> Result<()> {
++        ensure!(
++            !self.host.machine
++                || (self.app().allow_machine
++                    && self.dir == self.host.default_dir(&self.app().name)),
++            "All-users setup requires the product's Program Files folder"
++        );
+         safe_dir(&self.dir)?;
+         if self.host.sandbox {
+             ensure!(
+@@ -264,6 +276,10 @@ impl Engine {
+         let work = self.work();
+         check_tree(&work)?;
+         let probe = matches!(action, Action::Status | Action::Verify) || self.dry_run;
++        ensure!(
++            probe || !self.host.needs_admin(),
++            "Run all-users setup from an administrator terminal"
++        );
+         let lock = work.join("operation.lock");
+         check_tree(&lock)?;
+         let _guard = if !probe || lock.try_exists()? {
+@@ -300,6 +316,7 @@ impl Engine {
+         }
+         let c = &self.pkg.index.config;
+         let mut report = json!({"schema_version":1,"action":action,"success":true,"product":c.app.name,"version":c.app.version,
++            "scope": if self.host.machine { "machine" } else { "user" },
+             "installed_version":old.as_ref().map(|r|&r.app().version),"installed":old.is_some(),
+             "directory":self.dir,"dry_run":self.dry_run,"changed":false,"restart_required":false,"warnings":[]});
+         if let Some(r) = &old {
+diff --git a/crates/installer-runtime/src/main.rs b/crates/installer-runtime/src/main.rs
+index df0d88c..420527a 100644
+--- a/crates/installer-runtime/src/main.rs
++++ b/crates/installer-runtime/src/main.rs
+@@ -15,15 +15,23 @@ use std::path::PathBuf;
+ #[derive(Parser, Debug)]
+ #[command(
+     version,
+-    about = "Offline per-user Windows setup. Launch without arguments for graphical setup."
++    about = "Offline Windows setup. Launch without arguments for graphical setup."
+ )]
+ struct Args {
+     #[arg(value_enum)]
+     action: Option<Action>,
+     #[arg(long)]
+     dir: Option<PathBuf>,
++    /// Install or maintain the shared Program Files copy. Requires administrator rights for changes.
++    #[arg(long, conflicts_with = "dir")]
++    all_users: bool,
++    #[arg(long, hide = true, requires_all = ["interactive","all_users"], conflicts_with = "sandbox")]
++    approved: bool,
+     #[arg(long)]
+     dry_run: bool,
++    /// Give a closing application up to 15 seconds to exit before a silent upgrade.
++    #[arg(long, requires = "silent", conflicts_with = "dry_run")]
++    wait_for_close: bool,
+     #[arg(long, conflicts_with = "interactive")]
+     silent: bool,
+     #[arg(long, conflicts_with = "interactive")]
+@@ -44,8 +52,34 @@ struct Args {
+     sandbox: Option<PathBuf>,
+ }
+ fn run(a: Args, gui: bool) -> Result<bool> {
+-    let host = platform::Host::new(a.sandbox.as_deref())?;
++    let host = platform::Host::new(a.sandbox.as_deref(), a.all_users)?;
++    ensure!(
++        !a.approved || !host.needs_admin(),
++        "Administrator approval is required"
++    );
++    let discover = gui && a.action.is_none() && a.dir.is_none() && !a.all_users;
+     let mut engine = Engine::open(std::env::current_exe()?, host, a.dir)?;
++    if discover && engine.app().allow_machine && engine.host.location(&engine.app().id)?.is_none() {
++        let shared = engine.host.other_scope()?;
++        if shared.location(&engine.app().id)?.is_some() {
++            engine = Engine::open(engine.source, shared, None)?;
++        }
++    }
++    if a.wait_for_close {
++        ensure!(
++            a.action == Some(Action::Upgrade),
++            "Waiting requires upgrade --silent"
++        );
++        let exe = engine.dir.join(&engine.app().executable);
++        let started = std::time::Instant::now();
++        while local::running(&exe)? {
++            ensure!(
++                started.elapsed().as_secs() < 15,
++                "Application is still running"
++            );
++            std::thread::sleep(std::time::Duration::from_millis(250));
++        }
++    }
+     engine.dry_run = a.dry_run;
+     if let Some(v) = a.start_menu {
+         engine.options.start_menu = v;
+@@ -68,7 +102,7 @@ fn run(a: Args, gui: bool) -> Result<bool> {
+     }
+     if gui {
+         ensure!(!a.dry_run, "Dry runs require a command.");
+-        return ui::run(engine, a.action.unwrap_or(Action::Install));
++        return ui::run(engine, a.action.unwrap_or(Action::Install), a.approved);
+     }
+     let action = a.action.ok_or_else(|| {
+         anyhow::anyhow!("Specify install, repair, upgrade, uninstall, status or verify")
+diff --git a/crates/installer-runtime/src/platform.rs b/crates/installer-runtime/src/platform.rs
+index 77c414e..e51c06e 100644
+--- a/crates/installer-runtime/src/platform.rs
++++ b/crates/installer-runtime/src/platform.rs
+@@ -1,4 +1,4 @@
+-//! All Windows writes are per-user. Smoke tests substitute a private registry
++//! Keep all writes inside the selected scope. Smoke tests substitute a private registry
+ //! hive and temporary known folders before calling the same integration code.
+ use crate::engine::Receipt;
+ use anyhow::{Context, Result, bail, ensure};
+@@ -12,17 +12,74 @@ use windows::{
+ };
+ use winreg::{
+     RegKey, RegValue,
+-    enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_NONE},
++    enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE, REG_NONE},
+ };
+
+ pub struct Host {
+     root: RegKey,
+     pub local: PathBuf,
+     pub sandbox: bool,
++    pub machine: bool,
+     programs: PathBuf,
+     desktop: PathBuf,
+ }
+
++// Only forward switches and validated extension tokens. Never forward a path,
++// command line from the caller, user registry value or sandbox to an admin task.
++pub fn admin_args(
++    engine: &crate::engine::Engine,
++    action: crate::engine::Action,
++    opts: &crate::engine::Options,
++) -> Result<String> {
++    use crate::engine::Action;
++    let verb = match action {
++        Action::Install => "install",
++        Action::Upgrade => "upgrade",
++        Action::Repair => "repair",
++        Action::Uninstall => "uninstall",
++        _ => bail!("Unexpected administrative action"),
++    };
++    let mut args = format!("{verb} --interactive --all-users --approved");
++    if action != Action::Uninstall {
++        args.push_str(&format!(
++            " --start-menu {} --desktop {}",
++            opts.start_menu, opts.desktop
++        ));
++        if opts.associations {
++            let types = &engine.pkg.index.config.associations;
++            let selected = opts.extensions(types);
++            let mut checked = opts.clone();
++            checked.select(types, selected)?;
++            args.push_str(&format!(" --extensions {}", selected.join(",")));
++        } else {
++            args.push_str(" --associations false");
++        }
++    }
++    Ok(args)
++}
++
++pub fn elevate(owner: isize, source: &Path, args: &str) -> Result<()> {
++    use crate::local::wide;
++    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
++    let _apartment = Apartment::enter()?;
++    // SAFETY: the OS copies these terminated strings during the call.
++    let result = unsafe {
++        ShellExecuteW(
++            owner as _,
++            wide("runas").as_ptr(),
++            wide(source).as_ptr(),
++            wide(args).as_ptr(),
++            std::ptr::null(),
++            SW_SHOWNORMAL,
++        )
++    };
++    ensure!(
++        result as isize > 32,
++        "Administrator approval was canceled or setup could not restart."
++    );
++    Ok(())
++}
++
+ pub fn pick_folder(owner: isize) -> Result<Option<String>> {
+     let _apartment = Apartment::enter()?;
+     // SAFETY: modal on the owner thread. Free the shell string after copying.
+@@ -133,19 +190,40 @@ fn command(r: &Receipt) -> String {
+ }
+
+ impl Host {
+-    pub fn new(sandbox: Option<&Path>) -> Result<Self> {
++    pub fn new(sandbox: Option<&Path>, machine: bool) -> Result<Self> {
+         if let Some(dir) = sandbox {
+             ensure!(
+                 dir.is_absolute() && dir.is_dir(),
+                 "Use an existing absolute sandbox directory"
+             );
+             crate::engine::safe_dir(dir)?;
++            if machine {
++                return Ok(Self {
++                    root: RegKey::load_app_key(dir.join("machine.dat"), true)?,
++                    local: dir.join("Program Files"),
++                    programs: dir.join("CommonPrograms"),
++                    desktop: dir.join("PublicDesktop"),
++                    sandbox: true,
++                    machine,
++                });
++            }
+             return Ok(Self {
+                 root: RegKey::load_app_key(dir.join("registry.dat"), true)?,
+                 local: dir.join("LocalAppData"),
+                 programs: dir.join("Programs"),
+                 desktop: dir.join("Desktop"),
+                 sandbox: true,
++                machine,
++            });
++        }
++        if machine {
++            return Ok(Self {
++                root: RegKey::predef(HKEY_LOCAL_MACHINE),
++                local: known(&FOLDERID_ProgramFilesX64)?,
++                programs: known(&FOLDERID_CommonPrograms)?,
++                desktop: known(&FOLDERID_PublicDesktop)?,
++                sandbox: false,
++                machine,
+             });
+         }
+         Ok(Self {
+@@ -154,8 +232,30 @@ impl Host {
+             programs: known(&FOLDERID_Programs)?,
+             desktop: known(&FOLDERID_Desktop)?,
+             sandbox: false,
++            machine,
+         })
+     }
++    pub fn other_scope(&self) -> Result<Self> {
++        Self::new(
++            if self.sandbox {
++                self.local.parent()
++            } else {
++                None
++            },
++            !self.machine,
++        )
++    }
++    pub fn default_dir(&self, name: &str) -> PathBuf {
++        if self.machine {
++            self.local.join(name)
++        } else {
++            self.local.join("Programs").join(name)
++        }
++    }
++    pub fn needs_admin(&self) -> bool {
++        // SAFETY: queries the effective token's enabled Administrators membership.
++        self.machine && !self.sandbox && unsafe { !IsUserAnAdmin().as_bool() }
++    }
+
+     fn get(&self, key: &str, name: &str) -> Result<Option<String>> {
+         let Some(k) = optional(self.root.open_subkey(key))? else {
+@@ -238,17 +338,24 @@ impl Host {
+             let key = format!(r"Software\Classes\{name}");
+             let open = format!(r"{key}\shell\open\command");
+             if let Some(id) = icon {
+-                let location = format!("\"{}\",-{id}", r.exe().display());
+                 let icon_key = format!(r"{key}\DefaultIcon");
+-                if check {
+-                    ok &= self.get(&icon_key, "")?.as_deref() == Some(&location);
+-                } else if enable {
+-                    self.root
+-                        .create_subkey(&icon_key)?
+-                        .0
+-                        .set_value("", &location)?;
+-                } else if self.get(&icon_key, "")?.as_deref() == Some(&location) {
+-                    self.erase(&icon_key, "")?;
++                let default = (&icon_key, "", format!("\"{}\",-{id}", r.exe().display()));
++                // Explorer otherwise badges thumbnails with the app's
++                // first icon, regardless of the file type's DefaultIcon.
++                let overlay = types
++                    .thumbnail_overlays
++                    .then(|| (&key, "TypeOverlay", format!("{},-{id}", r.exe().display())));
++                for (path, value, location) in std::iter::once(default).chain(overlay) {
++                    if check {
++                        ok &= self.get(path, value)?.as_deref() == Some(&location);
++                    } else if enable {
++                        self.root
++                            .create_subkey(path)?
++                            .0
++                            .set_value(value, &location)?;
++                    } else if self.get(path, value)?.as_deref() == Some(&location) {
++                        self.erase(path, value)?;
++                    }
+                 }
+             }
+             if !check && enable {
+@@ -279,6 +386,57 @@ impl Host {
+         }
+         let mapping = format!(r"{cap}\FileAssociations");
+         for ext in selected {
++            for (name, verb) in &types.verbs {
++                if !verb.extensions.contains(ext) {
++                    continue;
++                }
++                let key = format!(
++                    r"Software\Classes\SystemFileAssociations\.{ext}\shell\{}.{name}",
++                    r.app().id
++                );
++                let sub = format!(r"{key}\command");
++                let command = format!(r#""{}" --{name} "%1""#, r.exe().display());
++                let owner = self.get(&sub, "")?;
++                if owner.as_ref().is_some_and(|value| value != &command) {
++                    if enable && !check {
++                        bail!("Another installation owns this file action");
++                    }
++                    ok = false;
++                    continue;
++                }
++                let id = verb
++                    .icon
++                    .or_else(|| types.icons.get(ext).copied())
++                    .or(types.default_icon);
++                let icon = format!(r#""{}",{}"#, r.exe().display(), -i32::from(id.unwrap_or(0)));
++                let values = [
++                    ("", verb.label.as_str()),
++                    (
++                        "MultiSelectModel",
++                        if verb.single { "Single" } else { "Player" },
++                    ),
++                    ("Icon", icon.as_str()),
++                ];
++                if check {
++                    ok &= owner.is_some();
++                    for (k, v) in values {
++                        ok &= self.get(&key, k)?.as_deref() == Some(v);
++                    }
++                } else if enable {
++                    let entry = self.root.create_subkey(&key)?.0;
++                    for (k, v) in values {
++                        entry.set_value(k, &v)?;
++                    }
++                    self.root.create_subkey(&sub)?.0.set_value("", &command)?;
++                } else if owner.is_some() {
++                    self.erase(&sub, "")?;
++                    for (k, v) in values {
++                        if self.get(&key, k)?.as_deref() == Some(v) {
++                            self.erase(&key, k)?;
++                        }
++                    }
++                }
++            }
+             let class = class(r, ext);
+             let ext = format!(".{ext}");
+             let list = format!(r"Software\Classes\{ext}\OpenWithProgids");
+@@ -318,7 +476,7 @@ impl Host {
+             self.get(&uninstall_key(&r.app().id), "ReceiptSHA256")?
+                 .as_deref()
+                 == Some(&digest.sha256),
+-            "The installation receipt does not match this user's registration. No files were changed."
++            "The installation receipt does not match this scope's registration. No files were changed."
+         );
+         Ok(())
+     }
+@@ -333,7 +491,8 @@ impl Host {
+         Ok(links
+             && types
+             && self.get(&key, "DisplayVersion")?.as_deref() == Some(&r.app().version.to_string())
+-            && self.get(&key, "UninstallString")?.as_deref() == Some(&r.uninstall_command()))
++            && self.get(&key, "UninstallString")?.as_deref()
++                == Some(&r.uninstall_command(self.machine, false)))
+     }
+
+     fn apply(&self, r: &Receipt, enable: bool) -> Result<()> {
+@@ -356,10 +515,10 @@ impl Host {
+             k.set_value("Publisher", &a.publisher)?;
+             k.set_value("DisplayVersion", &a.version.to_string())?;
+             k.set_value("DisplayIcon", &format!("\"{}\",0", r.exe().display()))?;
+-            k.set_value("UninstallString", &r.uninstall_command())?;
++            k.set_value("UninstallString", &r.uninstall_command(self.machine, false))?;
+             k.set_value(
+                 "QuietUninstallString",
+-                &format!("\"{}\" uninstall --silent", r.maintenance().display()),
++                &r.uninstall_command(self.machine, true),
+             )?;
+             k.set_value(
+                 "EstimatedSize",
+diff --git a/crates/installer-runtime/src/tests.rs b/crates/installer-runtime/src/tests.rs
+index 463ec9d..68eb48d 100644
+--- a/crates/installer-runtime/src/tests.rs
++++ b/crates/installer-runtime/src/tests.rs
+@@ -23,7 +23,14 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
+         })).unwrap();
+         if v >= 3 {
+             config.schema_version = 2;
++            config.app.allow_machine = true;
+             config.associations.default_icon = Some(2);
++            config.associations.thumbnail_overlays = true;
++            config.associations.verbs.insert(
++                "append".into(),
++                serde_json::from_value(json!({"label":"Append to Demo","extensions":["alt"]}))
++                    .unwrap(),
++            );
+             config.associations.icons.insert("alt".into(), 3);
+             config
+                 .associations
+@@ -33,6 +40,21 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
+                     extensions: vec!["alt".into(), "log".into()],
+                 });
+         }
++        if v >= 5 {
++            let types = &mut config.associations;
++            types.primary_name = Some("Pictures".into());
++            types.extensions.extend((0..31).map(|n| format!("p{n}")));
++            types.groups[0].extensions.push("dvr-ms".into());
++            types.groups[0]
++                .extensions
++                .extend((0..29).map(|n| format!("a{n}")));
++            for i in 2..8 {
++                types.groups.push(installer_core::ExtensionGroup {
++                    name: format!("Group {i}"),
++                    extensions: (0..32).map(|n| format!("g{i}t{n}")).collect(),
++                });
++            }
++        }
+         let main = vec![v; 1500];
+         let guide = b"demo documentation";
+         let index = Manifest {
+@@ -54,12 +76,77 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
+     src
+ }
+ fn engine(dir: &Path, v: u8) -> Engine {
+-    Engine::open(fixture(dir, v), Host::new(Some(dir)).unwrap(), None).unwrap()
++    Engine::open(fixture(dir, v), Host::new(Some(dir), false).unwrap(), None).unwrap()
+ }
+ fn pass(_: u32, _: &str) -> Result<()> {
+     Ok(())
+ }
+
++#[test]
++fn machine_install_is_opt_in_fixed_and_isolated() -> Result<()> {
++    let temp = tempdir()?;
++    let dir = temp.path();
++    let shared = || Host::new(Some(dir), true);
++    assert!(Engine::open(fixture(dir, 1), shared()?, None).is_err());
++    assert!(Engine::open(fixture(dir, 3), shared()?, Some(dir.join("writable"))).is_err());
++    let user = engine(dir, 3);
++    user.run(Action::Install, &pass)?;
++    let mut e = Engine::open(fixture(dir, 3), shared()?, None)?;
++    e.options.desktop = true;
++    e.options.start_menu = true;
++    e.options.select(
++        &e.pkg.index.config.associations,
++        &["demo".into(), "alt".into()],
++    )?;
++    let args = super::platform::admin_args(&e, Action::Install, &e.options)?;
++    let cli = <super::Args as clap::Parser>::try_parse_from(
++        std::iter::once("setup").chain(args.split_ascii_whitespace()),
++    )?;
++    assert!(
++        cli.approved
++            && cli.all_users
++            && cli.interactive
++            && cli.dir.is_none()
++            && cli.sandbox.is_none()
++    );
++    assert_eq!(cli.extensions.as_ref(), Some(&e.options.selected));
++    assert_eq!(e.dir, dir.join("Program Files/Demo"));
++    assert_eq!(e.run(Action::Install, &pass)?["scope"], "machine");
++    let r = receipt(&e.dir, &e.app().id)?.unwrap();
++    assert!(
++        r.uninstall_command(true, false)
++            .ends_with(" uninstall --interactive --all-users")
++    );
++    assert!(user.host.check_owner(&r).is_err());
++    assert!(dir.join("PublicDesktop/Demo.lnk").exists());
++    assert!(dir.join("CommonPrograms/Demo.lnk").exists());
++    assert_eq!(e.run(Action::Verify, &pass)?["healthy"], true);
++    drop(e);
++    let upgrade = Engine::open(fixture(dir, 4), shared()?, None)?;
++    assert!(
++        upgrade
++            .run(Action::Upgrade, &|pct, msg| {
++                if pct >= 90 {
++                    bail!("{msg}")
++                }
++                Ok(())
++            })
++            .is_err()
++    );
++    assert_eq!(
++        upgrade.run(Action::Status, &pass)?["installed_version"],
++        "1.3.0"
++    );
++    upgrade.run(Action::Upgrade, &pass)?;
++    assert_eq!(upgrade.run(Action::Verify, &pass)?["healthy"], true);
++    upgrade.run(Action::Uninstall, &pass)?;
++    assert!(!dir.join("PublicDesktop/Demo.lnk").exists());
++    assert!(!dir.join("CommonPrograms/Demo.lnk").exists());
++    assert_eq!(user.run(Action::Verify, &pass)?["healthy"], true);
++    user.run(Action::Uninstall, &pass)?;
++    Ok(())
++}
++
+ #[test]
+ fn lifecycle_including_repair_and_downgrade() {
+     let d = tempdir().unwrap();
+@@ -153,7 +240,7 @@ fn reject_corrupt_packages_and_unsafe_folders() {
+     let mut bytes = fs::read(&src).unwrap();
+     bytes[4] ^= 1;
+     fs::write(&src, bytes).unwrap();
+-    assert!(Engine::open(src, Host::new(Some(d.path())).unwrap(), None).is_err());
++    assert!(Engine::open(src, Host::new(Some(d.path()), false).unwrap(), None).is_err());
+     for f in [
+         r"C:\",
+         r"..\demo",
+@@ -248,6 +335,18 @@ fn reject_unknown_duplicates_and_invalid_icon_configuration() {
+     cfg.associations.icons.insert("missing".into(), 4);
+     assert!(cfg.validate().is_err());
+     cfg.associations.icons.clear();
++    let verb = cfg.associations.verbs.get_mut("append").unwrap();
++    assert!(!verb.single && verb.icon.is_none());
++    assert_eq!(
++        serde_json::to_value(&*verb).unwrap(),
++        json!({"label":"Append to Demo","extensions":["alt"]})
++    );
++    verb.single = true;
++    verb.icon = Some(4);
++    cfg.validate().unwrap();
++    cfg.associations.verbs.get_mut("append").unwrap().icon = Some(0);
++    assert!(cfg.validate().is_err());
++    cfg.associations.verbs.get_mut("append").unwrap().icon = None;
+     cfg.associations.groups[0].extensions.push("demo".into());
+     assert!(cfg.validate().is_err());
+     cfg.associations.groups[0].extensions.pop();
+@@ -257,3 +356,79 @@ fn reject_unknown_duplicates_and_invalid_icon_configuration() {
+     cfg.schema_version = 1;
+     assert!(cfg.validate().is_err());
+ }
++
++#[test]
++fn large_registration_survives_upgrade_and_partial_repair() {
++    let dir = tempdir().unwrap();
++    let mut e = engine(dir.path(), 5);
++    let types = &e.pkg.index.config.associations;
++    let all: Vec<_> = types.all().cloned().collect();
++    assert_eq!(all.len(), installer_core::MAX_EXTENSIONS);
++    e.options.select(types, &all).unwrap();
++    assert_eq!(
++        e.run(Action::Install, &pass).unwrap()["registered_extensions"],
++        json!(all)
++    );
++    drop(e);
++    let mut newer = engine(dir.path(), 6);
++    assert_eq!(
++        newer.run(Action::Upgrade, &pass).unwrap()["registered_extensions"],
++        json!(all)
++    );
++    assert_eq!(newer.run(Action::Verify, &pass).unwrap()["healthy"], true);
++    let subset = ["p30".into(), "dvr-ms".into(), "g7t31".into()];
++    newer
++        .options
++        .select(&newer.pkg.index.config.associations, &subset)
++        .unwrap();
++    assert_eq!(
++        newer.run(Action::Repair, &pass).unwrap()["registered_extensions"],
++        json!(subset)
++    );
++    drop(newer);
++    let e = engine(dir.path(), 6);
++    assert_eq!(
++        e.run(Action::Status, &pass).unwrap()["registered_extensions"],
++        json!(subset)
++    );
++    e.run(Action::Uninstall, &pass).unwrap();
++}
++
++#[test]
++fn association_limits_are_bounded_and_versioned() {
++    let dir = tempdir().unwrap();
++    let mut cfg = engine(dir.path(), 5).pkg.index.config;
++    cfg.validate().unwrap();
++    cfg.associations.extensions.push("extra".into());
++    assert!(cfg.validate().is_err());
++    cfg.associations.extensions.pop();
++    cfg.associations.groups[0].extensions.pop();
++    cfg.associations
++        .groups
++        .push(installer_core::ExtensionGroup {
++            name: "Overflow".into(),
++            extensions: vec!["extra".into()],
++        });
++    assert!(cfg.validate().is_err());
++    cfg.associations.groups.pop();
++    cfg.associations.primary_name = Some(" ".into());
++    assert!(cfg.validate().is_err());
++    cfg.associations.primary_name = None;
++    cfg.validate().unwrap();
++    for invalid in [
++        "-ts", "ts-", "dvr--ms", "dvr.ms", "DVR-MS", "a/b", "a\\b", "g7t31",
++    ] {
++        cfg.associations.extensions[0] = invalid.into();
++        assert!(cfg.validate().is_err(), "{invalid}");
++    }
++    let other = tempdir().unwrap();
++    let mut legacy = engine(other.path(), 1).pkg.index.config;
++    legacy.associations.extensions = (0..64).map(|i| format!("x{i}")).collect();
++    legacy.validate().unwrap();
++    legacy.associations.extensions.push("more".into());
++    assert!(legacy.validate().is_err());
++    legacy.associations.extensions = vec!["dvr-ms".into()];
++    assert!(legacy.validate().is_err());
++    legacy.schema_version = 2;
++    legacy.validate().unwrap();
++}
+diff --git a/crates/installer-runtime/src/transaction.rs b/crates/installer-runtime/src/transaction.rs
+index 9bfbbdc..6fc4bef 100644
+--- a/crates/installer-runtime/src/transaction.rs
++++ b/crates/installer-runtime/src/transaction.rs
+@@ -142,6 +142,46 @@ fn stage_new(engine: &Engine, p: &Plan, base: &Path, progress: &Progress) -> Res
+     Ok(())
+ }
+
++// Win32 can otherwise reject a long retired-image name even when the
++// application folder itself fits MAX_PATH. Use the extended spelling only
++// for absolute local paths and normalize separators before adding the prefix.
++fn move_path(path: &Path) -> Vec<u16> {
++    use std::path::{Component, Prefix};
++    let mut units = wide(path);
++    if units.len() > 260
++        && path.is_absolute()
++        && matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
++    {
++        for unit in &mut units {
++            if *unit == u16::from(b'/') {
++                *unit = u16::from(b'\\');
++            }
++        }
++        units.splice(..0, r"\\?\".encode_utf16());
++    }
++    units
++}
++
++#[test]
++fn retire_and_restore_long_path_without_replacing_files() -> Result<()> {
++    let root = tempfile::tempdir()?;
++    let from = root.path().join("maintenance.exe");
++    let to = root
++        .path()
++        .join("a".repeat(100))
++        .join("b".repeat(100))
++        .join(format!("retired-{}.tmp", "0".repeat(64)));
++    fs::write(&from, b"fixture")?;
++    move_file(&from, &to)?;
++    fs::write(&from, b"other")?;
++    assert!(move_file(&to, &from).is_err());
++    assert_eq!(fs::read(&from)?, b"other");
++    fs::remove_file(&from)?;
++    move_file(&to, &from)?;
++    assert_eq!(fs::read(&from)?, b"fixture");
++    Ok(())
++}
++
+ fn move_file(from: &Path, to: &Path) -> Result<()> {
+     check_tree(from)?;
+     check_tree(to)?;
+@@ -149,7 +189,10 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
+     // SAFETY: terminated paths on the same volume. MoveFileW refuses to
+     // overwrite a destination created after the preflight check.
+     if unsafe {
+-        windows_sys::Win32::Storage::FileSystem::MoveFileW(wide(from).as_ptr(), wide(to).as_ptr())
++        windows_sys::Win32::Storage::FileSystem::MoveFileW(
++            move_path(from).as_ptr(),
++            move_path(to).as_ptr(),
++        )
+     } == 0
+     {
+         return Err(io::Error::last_os_error().into());
+diff --git a/crates/installer-runtime/src/ui.rs b/crates/installer-runtime/src/ui.rs
+index 72c11e0..5d08938 100644
+--- a/crates/installer-runtime/src/ui.rs
++++ b/crates/installer-runtime/src/ui.rs
+@@ -34,6 +34,8 @@ const START: i32 = 102;
+ const DESKTOP: i32 = 103;
+ const TYPES: i32 = 104;
+ const DEFAULTS: i32 = 105;
++const PERSONAL: i32 = 108;
++const SHARED: i32 = 109;
+ const NEXT: i32 = 1;
+ const CANCEL: i32 = 2;
+ // Logical pixels at 96 DPI. Keep the user's Windows scaling intact.
+@@ -66,6 +68,10 @@ struct Model {
+     settings: Cell<bool>,
+     mb: u64,
+     installed: bool,
++    media: bool,
++    scope_choice: bool,
++    machine: Cell<bool>,
++    personal_dir: RefCell<String>,
+     opts: RefCell<Options>,
+     palette: Palette,
+     scale: f32,
+@@ -102,6 +108,51 @@ fn get_text(hwnd: HWND) -> String {
+ }
+
+ impl Model {
++    fn offset(&self) -> i32 {
++        if self.scope_choice {
++            if self.media { 16 } else { 24 }
++        } else {
++            0
++        }
++    }
++    fn switch_scope(&self, h: HWND, machine: bool) -> Result<()> {
++        if !self.scope_choice || self.machine.get() == machine {
++            return Ok(());
++        }
++        let path = unsafe { GetDlgItem(h, PATH) };
++        let (source, host) = {
++            let current = self.engine.borrow();
++            let e = current.as_ref().unwrap();
++            (e.source.clone(), e.host.other_scope()?)
++        };
++        let next = Engine::open(source, host, None)?;
++        ensure!(
++            receipt(&next.dir, &next.app().id)?.is_none(),
++            "An installation already exists. Reopen setup to maintain it."
++        );
++        let dir = if machine {
++            self.personal_dir.replace(get_text(path));
++            next.dir.display().to_string()
++        } else {
++            self.personal_dir.borrow().clone()
++        };
++        self.engine.replace(Some(next));
++        self.machine.set(machine);
++        if machine {
++            self.settings.set(false);
++        }
++        unsafe {
++            SetWindowTextW(path, wide(dir).as_ptr());
++            for id in [PERSONAL, SHARED, PATH] {
++                InvalidateRect(GetDlgItem(h, id), null(), 0);
++            }
++        }
++        self.pages(h, Page::Options);
++        unsafe {
++            SetFocus(GetDlgItem(h, if machine { SHARED } else { PERSONAL }));
++        }
++        Ok(())
++    }
+     fn px(&self, n: i32) -> i32 {
+         (n as f32 * self.scale).round() as i32
+     }
+@@ -137,6 +188,12 @@ impl Model {
+         Ok(())
+     }
+     fn create(&self, h: HWND) -> Result<()> {
++        let dy = self.offset();
++        if self.scope_choice {
++            let y = if self.media { 96 } else { 112 };
++            self.control(h, PERSONAL, "Just me", [PAD, y, 116, 32])?;
++            self.control(h, SHARED, "All users", [PAD + 122, y, 116, 32])?;
++        }
+         let dir = self
+             .engine
+             .borrow()
+@@ -149,23 +206,28 @@ impl Model {
+             h,
+             PATH,
+             &dir,
+-            [PATH_BOX[0] + 10, PATH_BOX[1] + 8, PATH_BOX[2] - 20, 20],
++            [PATH_BOX[0] + 10, PATH_BOX[1] + dy + 8, PATH_BOX[2] - 20, 20],
++        )?;
++        self.control(
++            h,
++            BROWSE,
++            "Browse…",
++            [488, PATH_BOX[1] + dy, 90, PATH_BOX[3]],
+         )?;
+-        self.control(h, BROWSE, "Browse…", [488, PATH_BOX[1], 90, PATH_BOX[3]])?;
+-        self.control(h, START, "Start menu shortcut", [PAD, 199, 270, 28])?;
+-        self.control(h, DESKTOP, "Desktop shortcut", [302, 199, 276, 28])?;
++        self.control(h, START, "Start menu shortcut", [PAD, 199 + dy, 270, 28])?;
++        self.control(h, DESKTOP, "Desktop shortcut", [302, 199 + dy, 276, 28])?;
+         self.control(
+             h,
+             TYPES,
+             &format!("Add {} to “Open with”", self.label),
+-            [PAD, 239, 386, 28],
++            [PAD, 239 + dy, 386, 28],
+         )?;
+         self.create_types(h)?;
+         self.control(
+             h,
+             SETTINGS,
+             "Open Windows Settings after setup to choose defaults",
+-            [PAD, 279, INNER, 28],
++            [PAD, 279 + dy, INNER, 28],
+         )?;
+         self.control(
+             h,
+@@ -186,7 +248,7 @@ impl Model {
+         let next = if page == Page::Types {
+             "Apply".into()
+         } else if done {
+-            if self.removing() {
++            if self.removing() || self.machine.get() {
+                 "Finish".into()
+             } else {
+                 format!("Open {}", self.label)
+@@ -202,31 +264,47 @@ impl Model {
+         };
+         // SAFETY: controls are owned by the UI thread for the window lifetime.
+         unsafe {
++            if self.scope_choice {
++                for id in [PERSONAL, SHARED] {
++                    ShowWindow(GetDlgItem(h, id), if options { SW_SHOW } else { SW_HIDE });
++                }
++            }
+             for (id, visible) in [
+-                (PATH, options),
+-                (BROWSE, options),
++                (PATH, options && !self.machine.get()),
++                (BROWSE, options && !self.machine.get()),
+                 (START, options),
+                 (DESKTOP, options),
+                 (TYPES, options && !self.types.extensions.is_empty()),
+-                (SETTINGS, options && !self.types.extensions.is_empty()),
++                (
++                    SETTINGS,
++                    options && !self.machine.get() && !self.types.extensions.is_empty(),
++                ),
+                 (
+                     DEFAULTS,
+-                    done && !self.removing() && self.opts.borrow().associations,
++                    done && !self.removing()
++                        && !self.machine.get()
++                        && self.opts.borrow().associations,
+                 ),
+                 (NEXT, !work),
+-                (CANCEL, !done || !self.removing()),
++                (CANCEL, !done || !(self.removing() || self.machine.get())),
+             ] {
+                 ShowWindow(GetDlgItem(h, id), if visible { SW_SHOW } else { SW_HIDE });
+             }
+             self.sync_types(h);
+             for id in [PATH, BROWSE] {
+-                EnableWindow(GetDlgItem(h, id), (!self.installed) as i32);
++                EnableWindow(
++                    GetDlgItem(h, id),
++                    (!self.installed && !self.machine.get()) as i32,
++                );
+             }
+             SetWindowTextW(GetDlgItem(h, NEXT), wide(next).as_ptr());
+             SetWindowTextW(
+                 GetDlgItem(h, CANCEL),
+                 wide(if done { "Close" } else { "Cancel" }).as_ptr(),
+             );
++            for id in [NEXT, CANCEL] {
++                InvalidateRect(GetDlgItem(h, id), null(), 0);
++            }
+             SetFocus(GetDlgItem(
+                 h,
+                 if work || (self.removing() && !done) {
+@@ -243,7 +321,7 @@ impl Model {
+             return Ok(());
+         }
+         if self.page.get() == Page::Done {
+-            if !self.removing() {
++            if !self.removing() && !self.machine.get() {
+                 let e = self.engine.borrow();
+                 let e = e.as_ref().unwrap();
+                 if !e.host.sandbox {
+@@ -270,6 +348,28 @@ impl Model {
+             self.close(h);
+             return Ok(());
+         }
++        if self.machine.get() {
++            let launch = {
++                let current = self.engine.borrow();
++                let Some(e) = current.as_ref() else {
++                    return Ok(());
++                };
++                if e.host.needs_admin() {
++                    Some((
++                        e.source.clone(),
++                        platform::admin_args(e, self.action, &self.opts.borrow())?,
++                    ))
++                } else {
++                    None
++                }
++            };
++            if let Some((source, args)) = launch {
++                platform::elevate(h as isize, &source, &args)?;
++                self.success.set(true);
++                self.close(h);
++                return Ok(());
++            }
++        }
+         let Some(mut engine) = self.engine.borrow_mut().take() else {
+             return Ok(());
+         };
+@@ -277,7 +377,7 @@ impl Model {
+         if !engine.options.associations {
+             engine.options.selected.clear();
+         }
+-        if !self.installed && !self.removing() {
++        if !self.installed && !self.removing() && !self.machine.get() {
+             engine.dir = get_text(unsafe { GetDlgItem(h, PATH) }).into();
+         }
+         self.cancel.store(false, Ordering::Relaxed);
+@@ -399,7 +499,11 @@ impl Model {
+         if self.page.get() != Page::Options || self.removing() {
+             return Ok(());
+         }
++        if matches!(id, PERSONAL | SHARED) {
++            return self.switch_scope(h, id == SHARED);
++        }
+         if id == BROWSE
++            && !self.machine.get()
+             && !self.installed
+             && let Some(path) = platform::pick_folder(h as isize)?
+         {
+@@ -465,7 +569,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESU
+     })
+ }
+
+-pub fn run(engine: Engine, mut action: Action) -> Result<bool> {
++pub fn run(engine: Engine, mut action: Action, approved: bool) -> Result<bool> {
+     ensure!(
+         !matches!(action, Action::Verify | Action::Status),
+         "Use the command line for status or verification"
+@@ -483,10 +587,12 @@ pub fn run(engine: Engine, mut action: Action) -> Result<bool> {
+     let name = engine.app().name.clone();
+     let version = engine.app().version.to_string();
+     let types = engine.pkg.index.config.associations.clone();
+-    let selectable =
+-        engine.pkg.index.config.schema_version >= 2 && (1..=20).contains(&types.extensions.len());
++    let selectable = engine.pkg.index.config.schema_version >= 2 && !types.extensions.is_empty();
+     let color = u32::from_str_radix(&engine.pkg.index.config.appearance.accent[1..], 16)?;
+-    let palette = Palette::new(color);
++    let media = engine.pkg.index.config.appearance.style == Some(installer_core::Style::Media);
++    let palette = Palette::new(color, media);
++    let machine = engine.host.machine;
++    let scope_choice = engine.app().allow_machine && action == Action::Install && !machine;
+     let (tx, rx) = mpsc::channel();
+     // SAFETY: the window class, icon, controls, GDI resources and message
+     // loop share this UI thread. Handles are released after the last message.
+@@ -508,6 +614,10 @@ pub fn run(engine: Engine, mut action: Action) -> Result<bool> {
+             selectable,
+             types,
+             installed: existing.is_some(),
++            media,
++            machine: Cell::new(machine),
++            scope_choice,
++            personal_dir: RefCell::default(),
+             icon,
+             scale,
+             palette,
+@@ -571,6 +681,9 @@ pub fn run(engine: Engine, mut action: Action) -> Result<bool> {
+         );
+         UI.with(|state| state.get().unwrap().create(h))?;
+         ShowWindow(h, SW_SHOWNORMAL);
++        if approved {
++            PostMessageW(h, WM_COMMAND, NEXT as usize, 0);
++        }
+         let mut msg = MSG::default();
+         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+             if msg.message == WM_KEYDOWN {
+@@ -586,9 +699,10 @@ pub fn run(engine: Engine, mut action: Action) -> Result<bool> {
+                     let id = GetDlgCtrlID(GetFocus());
+                     let id = if [
+                         NEXT, CANCEL, BROWSE, DEFAULTS, CHOOSE, START, DESKTOP, SETTINGS, TYPES,
++                        PERSONAL, SHARED,
+                     ]
+                     .contains(&id)
+-                        || (GROUP..EXT + 20).contains(&id)
++                        || (GROUP..=NEXT_PAGE).contains(&id)
+                     {
+                         id
+                     } else {
+diff --git a/crates/installer-runtime/src/ui/paint.rs b/crates/installer-runtime/src/ui/paint.rs
+index 8e7252f..87b2ee9 100644
+--- a/crates/installer-runtime/src/ui/paint.rs
++++ b/crates/installer-runtime/src/ui/paint.rs
+@@ -15,13 +15,21 @@ pub(super) struct Palette {
+     accent_ink: u32,
+ }
+ impl Palette {
+-    pub fn new(accent: u32) -> Self {
++    pub fn new(accent: u32, media: bool) -> Self {
+         let dark = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+             .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+             .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
+             .unwrap_or(0)
+             == 0;
+-        let [ink, input, bg, dim, panel, edge, button] = if dark {
++        let [ink, input, bg, dim, panel, edge, button] = if media && dark {
++            [
++                0xf5f5f5, 0x1c1c1c, 0x292929, 0xc1c1c1, 0x222222, 0x454545, 0x353535,
++            ]
++        } else if media {
++            [
++                0x182631, 0xffffff, 0xfafafa, 0x52606b, 0xf1f3f5, 0xcbd1d7, 0xffffff,
++            ]
++        } else if dark {
+             [
+                 0xf2f2fa, 0x141620, 0x1e202b, 0xb9bccf, 0x191b25, 0x414353, 0x30323f,
+             ]
+@@ -30,6 +38,7 @@ impl Palette {
+                 0x202437, 0xffffff, 0xf7f8fc, 0x555d75, 0xedeff7, 0xc5cada, 0xffffff,
+             ]
+         };
++        let accent = if media && !dark { 0x0868b5 } else { accent };
+         let accent_ink = if ((accent >> 16) * 3 + (accent >> 8 & 255) * 6 + (accent & 255)) > 1400 {
+             0x1d1539
+         } else {
+@@ -171,8 +180,118 @@ impl Canvas<'_> {
+             DeleteObject(f);
+         }
+     }
++    fn media_header(&self, verb: &str) {
++        let m = self.0;
++        let p = m.palette;
++        self.fill([0, 0, WIDTH, HEADER], p.bg, 0);
++        // The sky fades into the window. Draw the ridge, lake and waveform at
++        // the current DPI, with no bitmap assets or external image libraries.
++        let width = m.px(238);
++        let height = m.px(82);
++        let mut pixels = Vec::with_capacity((width * height) as usize);
++        for row in 0..height {
++            let y = row as f32 * 82. / height as f32;
++            for col in 0..width {
++                let x = col as f32 * 238. / width as f32;
++                let mut c = mix(0x123863, 0x427eb0, y / 68.);
++                if (x - 174.).powi(2) + (y - 30.).powi(2) < 13.5 * 13.5 {
++                    c = 0xffda9c;
++                }
++                if y > 31. + (x - 212.).abs() * 0.65 || y > 35. + (x - 65.).abs() * 0.62 {
++                    c = 0x629ac7;
++                }
++                if y > 15. + (x - 114.).abs() * 0.85 {
++                    c = if x < 114. - (y - 15.) * 0.16 {
++                        0x83cfff
++                    } else {
++                        0x307ac0
++                    };
++                    if y < 31. - (x - 108.).abs() * 0.48 {
++                        c = 0xe0f6ff;
++                    }
++                }
++                if y > 44. + (x - 81.).abs() * 0.32 || y > 43. + (x - 205.).abs() * 0.32 {
++                    c = 0x103f70;
++                }
++                if y >= 62. {
++                    c = 0x225787;
++                }
++                pixels.push(mix(p.bg, c, (x / 84.).clamp(0., 1.).powi(2)));
++            }
++        }
++        let info = BITMAPINFO {
++            bmiHeader: BITMAPINFOHEADER {
++                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
++                biWidth: width,
++                biHeight: -height,
++                biPlanes: 1,
++                biBitCount: 32,
++                ..Default::default()
++            },
++            ..Default::default()
++        };
++        // SAFETY: the top-down 32-bit DIB remains alive for this call.
++        unsafe {
++            SetDIBitsToDevice(
++                self.1,
++                m.px(WIDTH) - width,
++                0,
++                width as u32,
++                height as u32,
++                0,
++                0,
++                0,
++                height as u32,
++                pixels.as_ptr().cast(),
++                &info,
++                DIB_RGB_COLORS,
++            );
++            DrawIconEx(
++                self.1,
++                m.px(PAD),
++                m.px(18),
++                m.icon,
++                m.px(46),
++                m.px(46),
++                0,
++                null_mut(),
++                DI_NORMAL,
++            );
++        }
++        for (i, n) in [3, 5, 10, 6, 14, 8, 4, 7, 11, 5, 3].into_iter().enumerate() {
++            self.fill([WIDTH - 90 + i as i32 * 5, 71 - n / 2, 3, n], 0xb6e6ff, 1);
++        }
++        self.text([86, 11, 305, 34], verb, 23, 600, p.ink, false);
++        self.text(
++            [87, 44, 310, 22],
++            if m.page.get() == Page::Types {
++                "Select a group or choose individual formats."
++            } else {
++                "Photos, video and audio"
++            },
++            SMALL_FONT,
++            400,
++            p.dim,
++            false,
++        );
++        self.fill([0, 82, WIDTH, 1], p.edge, 0);
++    }
+     fn header(&self) {
+         let m = self.0;
++        let verb = match (m.page.get(), m.action) {
++            (Page::Types, _) => "File associations".to_owned(),
++            (Page::Done, Action::Uninstall) => format!("{} removed", m.label),
++            (Page::Done, _) => format!("{} is ready", m.label),
++            (Page::Working, Action::Uninstall) => format!("Removing {}", m.label),
++            (Page::Working, _) => format!("Installing {}", m.label),
++            (_, Action::Uninstall) => format!("Uninstall {}", m.label),
++            (_, Action::Repair) => format!("Repair {}", m.label),
++            (_, Action::Upgrade) => format!("Upgrade {}", m.label),
++            _ => format!("Install {}", m.label),
++        };
++        if m.media {
++            return self.media_header(&verb);
++        }
+         let (w, h) = (m.px(WIDTH), m.px(HEADER));
+         let pixels = banner(w, h, m.palette.accent);
+         let info = BITMAPINFO {
+@@ -214,22 +333,11 @@ impl Canvas<'_> {
+                 DI_NORMAL,
+             );
+         }
+-        let verb = match (m.page.get(), m.action) {
+-            (Page::Types, _) => "File associations".to_owned(),
+-            (Page::Done, Action::Uninstall) => format!("{} removed", m.label),
+-            (Page::Done, _) => format!("{} is ready", m.label),
+-            (Page::Working, Action::Uninstall) => format!("Removing {}", m.label),
+-            (Page::Working, _) => format!("Installing {}", m.label),
+-            (_, Action::Uninstall) => format!("Uninstall {}", m.label),
+-            (_, Action::Repair) => format!("Repair {}", m.label),
+-            (_, Action::Upgrade) => format!("Upgrade {}", m.label),
+-            _ => format!("Install {}", m.label),
+-        };
+         self.text([PAD, 22, 425, 36], &verb, 25, 600, 0xf6f5ff, false);
+         self.text(
+             [PAD + 1, 61, 425, 22],
+             &if m.page.get() == Page::Types {
+-                "Select a group or expand it to choose individual types.".into()
++                "Check a whole group or click its name to choose file types.".into()
+             } else {
+                 format!("Version {}   •   Windows x64   •   {} MB", m.version, m.mb)
+             },
+@@ -245,10 +353,15 @@ impl Canvas<'_> {
+         self.fill([0, HEADER, WIDTH, FOOTER - HEADER], p.bg, 0);
+         self.fill([0, FOOTER, WIDTH, HEIGHT - FOOTER], p.panel, 0);
+         self.fill([0, FOOTER, WIDTH, 1], p.edge, 0);
++        let details = format!("v{}    ·    Windows x64    ·    {} MB", m.version, m.mb);
+         self.text(
+             [PAD, FOOTER, 295, HEIGHT - FOOTER],
+             if m.page.get() == Page::Types {
+                 "For the “Open with” menu"
++            } else if m.machine.get() && !m.scope_choice {
++                "All users on this PC"
++            } else if m.media {
++                &details
+             } else {
+                 "Current user only"
+             },
+@@ -258,7 +371,23 @@ impl Canvas<'_> {
+             false,
+         );
+         match m.page.get() {
+-            Page::Types => {}
++            Page::Types => {
++                self.fill(
++                    [GRID_LEFT - 8, HEADER + 8, 1, FOOTER - HEADER - 16],
++                    p.edge,
++                    0,
++                );
++                if m.picker.pages() > 1 {
++                    self.text(
++                        [GRID_LEFT + 90, PAGER_Y, GRID_WIDTH - 180, 30],
++                        &format!("{} of {}", m.picker.page.get() + 1, m.picker.pages()),
++                        SMALL_FONT,
++                        400,
++                        p.dim,
++                        true,
++                    );
++                }
++            }
+             Page::Options if m.removing() => {
+                 self.text(
+                     [PAD, 174, INNER, 30],
+@@ -286,20 +415,66 @@ impl Canvas<'_> {
+                 );
+             }
+             Page::Options => {
++                let dy = m.offset();
++                if m.scope_choice {
++                    self.text(
++                        [278, if m.media { 96 } else { 112 }, 300, 32],
++                        if m.machine.get() {
++                            "Requires administrator approval"
++                        } else {
++                            "Only for your Windows account"
++                        },
++                        SMALL_FONT,
++                        400,
++                        p.dim,
++                        false,
++                    );
++                }
+                 self.text(
+-                    [PAD, 124, INNER, 22],
++                    [PAD, 124 + dy, INNER, 22],
+                     "Install location",
+                     BODY_FONT,
+                     600,
+                     p.ink,
+                     false,
+                 );
+-                self.fill(PATH_BOX, p.edge, 5);
+-                let [x, y, w, h] = PATH_BOX;
+-                self.fill([x + 1, y + 1, w - 2, h - 2], p.input, 4);
+-                if !m.types.extensions.is_empty() {
++                let [x, top, w, h] = PATH_BOX;
++                let y = top + dy;
++                if !m.machine.get() {
++                    self.fill([x, y, w, h], p.edge, 5);
++                    self.fill([x + 1, y + 1, w - 2, h - 2], p.input, 4);
++                }
++                if m.machine.get() {
++                    self.fill([x, y, INNER, h], p.panel, 5);
++                    if let Some(engine) = m.engine.borrow().as_ref() {
++                        self.text(
++                            [x + 10, y, INNER - 20, h],
++                            &engine.dir.display().to_string(),
++                            BODY_FONT,
++                            400,
++                            p.ink,
++                            false,
++                        );
++                    }
++                    self.text(
++                        [PAD, 281 + dy, INNER, 22],
++                        "Each person keeps their own settings and default apps.",
++                        SMALL_FONT,
++                        400,
++                        p.dim,
++                        false,
++                    );
++                    self.text(
++                        [PAD, 304 + dy, INNER, 22],
++                        "An administrator can update this shared copy by running setup again.",
++                        SMALL_FONT,
++                        400,
++                        p.dim,
++                        false,
++                    );
++                } else if !m.types.extensions.is_empty() {
+                     self.text(
+-                        [PAD + 26, 306, INNER - 26, 22],
++                        [PAD + 26, 306 + dy, INNER - 26, 22],
+                         "Your defaults stay the same until you confirm them in Windows.",
+                         SMALL_FONT,
+                         400,
+@@ -362,6 +537,8 @@ impl Canvas<'_> {
+                 );
+                 let text = if m.removing() {
+                     "Your documents, drafts and preferences were preserved."
++                } else if m.machine.get() {
++                    "Installed for all users. Open the app from Program Files or a shortcut."
+                 } else {
+                     "The application is installed for your Windows account."
+                 };
+@@ -419,33 +596,46 @@ impl Model {
+             0,
+         );
+         let focus = b.itemState & ODS_FOCUS != 0 && b.itemState & ODS_NOFOCUSRECT == 0;
+-        if (EXPAND..EXPAND + 4).contains(&id) {
+-            let i = (id - EXPAND) as usize;
+-            let active = self.picker.active.get() == Some(i);
++        if matches!(id, PERSONAL | SHARED) {
++            let selected = self.machine.get() == (id == SHARED);
++            c.fill([0, 0, w, h], if selected { p.accent } else { p.edge }, 7);
++            c.fill(
++                [1, 1, w - 2, h - 2],
++                if selected {
++                    mix(p.bg, p.accent, 0.14)
++                } else {
++                    p.button
++                },
++                6,
++            );
++            c.text(
++                [0, 0, w, h],
++                &text,
++                BODY_FONT,
++                600,
++                if selected { p.accent } else { p.dim },
++                true,
++            );
++        } else if CATEGORY_IDS.contains(&id) {
++            let i = (id - CATEGORY) as usize;
++            let active = self.picker.active.get() == i;
+             if active {
+                 c.fill([0, 0, w, h], p.panel, 6);
++                c.fill([0, 5, 3, h - 10], p.accent, 2);
+             }
+-            c.text([8, 0, w - 144, h], &text, BODY_FONT, 600, p.ink, false);
++            c.text([8, 0, w - 72, h], &text, SMALL_FONT, 600, p.ink, false);
+             let total = self.picker.groups[i].extensions.len();
+             c.text(
+-                [w - 144, 0, 105, h],
+-                &format!("{} of {total}", self.picker.count(i)),
++                [w - 64, 0, 64, h],
++                &format!("{}/{total}", self.picker.count(i)),
+                 SMALL_FONT,
+                 400,
+                 p.dim,
+                 true,
+             );
+-            c.text(
+-                [w - 36, 0, 30, h],
+-                if active { "−" } else { "+" },
+-                18,
+-                400,
+-                p.ink,
+-                true,
+-            );
+         } else if matches!(id, START | DESKTOP | TYPES | SETTINGS)
+-            || (GROUP..GROUP + 4).contains(&id)
+-            || (EXT..EXT + 20).contains(&id)
++            || GROUP_IDS.contains(&id)
++            || EXT_IDS.contains(&id)
+         {
+             let opt = self.opts.borrow();
+             let mark = match id {
+@@ -491,7 +681,13 @@ impl Model {
+                 &text,
+                 BODY_FONT,
+                 600,
+-                if p.dark { 0xc6b9ff } else { 0x5532bb },
++                if self.media {
++                    p.accent
++                } else if p.dark {
++                    0xc6b9ff
++                } else {
++                    0x5532bb
++                },
+                 false,
+             );
+         } else {
+diff --git a/crates/installer-runtime/src/ui/types.rs b/crates/installer-runtime/src/ui/types.rs
+index 819b93f..07042dc 100644
+--- a/crates/installer-runtime/src/ui/types.rs
++++ b/crates/installer-runtime/src/ui/types.rs
+@@ -1,37 +1,74 @@
+ //! Selection is provisional until the user accepts the file types page.
+ //! Windows defaults are always confirmed in Settings, outside setup.
+ use super::*;
+-use installer_core::{Associations, ExtensionGroup};
++use installer_core::{Associations, ExtensionGroup, MAX_GROUPS};
+
+-const GROUP_HEIGHT: i32 = 30;
++const TOP: i32 = HEADER + 8;
++const GROUP_HEIGHT: i32 = (FOOTER - TOP - 8) / MAX_GROUPS as i32;
+ const ROW_HEIGHT: i32 = 28;
+-const GRID_LEFT: i32 = PAD + 32;
+-const CELL_WIDTH: i32 = (INNER - 32) / 5;
++pub(super) const GRID_LEFT: i32 = PAD + 254;
++pub(super) const GRID_WIDTH: i32 = WIDTH - PAD - GRID_LEFT;
++const ROWS: usize = 7;
++const MAX_CELLS: usize = ROWS * 3;
++pub(super) const PAGER_Y: i32 = TOP + ROW_HEIGHT * ROWS as i32 + 6;
++const _: () = assert!(PAGER_Y + 30 <= FOOTER && GROUP_HEIGHT >= ROW_HEIGHT);
+
+ pub(super) const CHOOSE: i32 = 106;
+ pub(super) const SETTINGS: i32 = 107;
+ pub(super) const GROUP: i32 = 200;
+-pub(super) const EXPAND: i32 = 210;
++pub(super) const CATEGORY: i32 = 210;
+ pub(super) const EXT: i32 = 220;
++pub(super) const PREVIOUS_PAGE: i32 = EXT + MAX_CELLS as i32;
++pub(super) const NEXT_PAGE: i32 = PREVIOUS_PAGE + 1;
++pub(super) const GROUP_IDS: std::ops::Range<i32> = GROUP..GROUP + MAX_GROUPS as i32;
++pub(super) const CATEGORY_IDS: std::ops::Range<i32> = CATEGORY..CATEGORY + MAX_GROUPS as i32;
++pub(super) const EXT_IDS: std::ops::Range<i32> = EXT..PREVIOUS_PAGE;
+
+ pub(super) struct Picker {
+     pub groups: Vec<ExtensionGroup>,
+-    pub active: Cell<Option<usize>>,
++    pub active: Cell<usize>,
++    pub page: Cell<usize>,
+     draft: RefCell<Vec<String>>,
+ }
+ impl Picker {
+     pub fn new(types: &Associations) -> Self {
+         let mut groups = vec![ExtensionGroup {
+-            name: "Documents".into(),
++            name: types
++                .primary_name
++                .clone()
++                .unwrap_or_else(|| "Documents".into()),
+             extensions: types.extensions.clone(),
+         }];
+         groups.extend(types.groups.iter().cloned());
+         Self {
+             groups,
+-            active: Cell::new(Some(0)),
++            active: Cell::new(0),
++            page: Cell::new(0),
+             draft: RefCell::default(),
+         }
+     }
++    fn show_group(&self, index: usize) {
++        self.active.set(index);
++        self.page.set(0);
++    }
++    fn entries(&self) -> &[String] {
++        &self.groups[self.active.get()].extensions
++    }
++    fn columns(&self) -> usize {
++        match self.entries().iter().map(String::len).max().unwrap_or(0) {
++            0..=6 => 3,
++            7..=11 => 2,
++            _ => 1,
++        }
++    }
++    pub fn pages(&self) -> usize {
++        self.entries().len().div_ceil(self.columns() * ROWS)
++    }
++    fn visible(&self) -> &[String] {
++        let capacity = self.columns() * ROWS;
++        let start = self.page.get() * capacity;
++        &self.entries()[start..(start + capacity).min(self.entries().len())]
++    }
+     pub fn count(&self, index: usize) -> usize {
+         self.groups[index]
+             .extensions
+@@ -40,7 +77,7 @@ impl Picker {
+             .count()
+     }
+     pub fn mark(&self, id: i32) -> Option<bool> {
+-        if (GROUP..GROUP + 4).contains(&id) {
++        if GROUP_IDS.contains(&id) {
+             let index = (id - GROUP) as usize;
+             let n = self.count(index);
+             return if n == 0 {
+@@ -51,10 +88,7 @@ impl Picker {
+                 None
+             };
+         }
+-        let ext = self
+-            .active
+-            .get()
+-            .and_then(|i| self.groups[i].extensions.get((id - EXT) as usize));
++        let ext = self.visible().get((id - EXT) as usize);
+         Some(ext.is_some_and(|e| self.draft.borrow().contains(e)))
+     }
+     fn toggle(&self, entries: &[String]) {
+@@ -71,24 +105,37 @@ impl Model {
+         if !self.selectable {
+             return Ok(());
+         }
+-        self.control(h, CHOOSE, "File types…", [424, 236, 154, 34])?;
++        self.control(
++            h,
++            CHOOSE,
++            "File types…",
++            [424, 236 + self.offset(), 154, 34],
++        )?;
+         for (i, group) in self.picker.groups.iter().enumerate() {
++            let y = TOP + GROUP_HEIGHT * i as i32;
+             self.control(
+                 h,
+                 GROUP + i as i32,
+                 &format!("Select all {}", group.name),
+-                [PAD, HEADER + 8, 26, ROW_HEIGHT],
++                [PAD, y, 26, GROUP_HEIGHT - 1],
+             )?;
+             self.control(
+                 h,
+-                EXPAND + i as i32,
++                CATEGORY + i as i32,
+                 &group.name,
+-                [PAD + 26, HEADER + 8, INNER - 26, ROW_HEIGHT],
++                [PAD + 26, y, GRID_LEFT - PAD - 40, GROUP_HEIGHT - 1],
+             )?;
+         }
+-        for i in 0..20 {
+-            self.control(h, EXT + i, "", [0, 0, CELL_WIDTH - 2, ROW_HEIGHT])?;
++        for id in EXT_IDS {
++            self.control(h, id, "", [0, 0, GRID_WIDTH, ROW_HEIGHT])?;
+         }
++        self.control(h, PREVIOUS_PAGE, "Previous", [GRID_LEFT, PAGER_Y, 90, 30])?;
++        self.control(
++            h,
++            NEXT_PAGE,
++            "Next",
++            [GRID_LEFT + GRID_WIDTH - 90, PAGER_Y, 90, 30],
++        )?;
+         Ok(())
+     }
+     pub(super) fn sync_types(&self, h: HWND) {
+@@ -107,46 +154,29 @@ impl Model {
+             ShowWindow(choose, if options { SW_SHOW } else { SW_HIDE });
+             let label = format!("File types ({count})…");
+             SetWindowTextW(choose, wide(label).as_ptr());
+-            let mut y = HEADER + 8;
+-            let mut items_y = 0;
+-            let active = self.picker.active.get();
+-            for (idx, g) in self.picker.groups.iter().enumerate() {
+-                for base in [GROUP, EXPAND] {
++            for idx in 0..self.picker.groups.len() {
++                for base in [GROUP, CATEGORY] {
+                     let item = GetDlgItem(h, base + idx as i32);
+-                    let x = if base == GROUP { PAD } else { PAD + 26 };
+-                    SetWindowPos(
+-                        item,
+-                        null_mut(),
+-                        self.px(x),
+-                        self.px(y),
+-                        0,
+-                        0,
+-                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+-                    );
+                     ShowWindow(item, if types { SW_SHOW } else { SW_HIDE });
+                     InvalidateRect(item, null(), 0);
+                 }
+-                y += GROUP_HEIGHT;
+-                if active == Some(idx) {
+-                    items_y = y;
+-                    y += ROW_HEIGHT * g.extensions.len().div_ceil(5) as i32;
+-                }
+             }
+-            for i in 0..20 {
+-                let item = GetDlgItem(h, EXT + i);
+-                if types
+-                    && let Some(e) =
+-                        active.and_then(|idx| self.picker.groups[idx].extensions.get(i as usize))
+-                {
++            let columns = self.picker.columns() as i32;
++            let width = GRID_WIDTH / columns;
++            let visible = self.picker.visible();
++            for id in EXT_IDS {
++                let i = id - EXT;
++                let item = GetDlgItem(h, id);
++                if types && let Some(e) = visible.get(i as usize) {
+                     SetWindowTextW(item, wide(format!(".{e}")).as_ptr());
+                     SetWindowPos(
+                         item,
+                         null_mut(),
+-                        self.px(GRID_LEFT + CELL_WIDTH * (i % 5)),
+-                        self.px(items_y + ROW_HEIGHT * (i / 5)),
+-                        0,
+-                        0,
+-                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
++                        self.px(GRID_LEFT + width * (i % columns)),
++                        self.px(TOP + ROW_HEIGHT * (i / columns)),
++                        self.px(width - 2),
++                        self.px(ROW_HEIGHT),
++                        SWP_NOZORDER | SWP_NOACTIVATE,
+                     );
+                     ShowWindow(item, SW_SHOW);
+                     InvalidateRect(item, null(), 0);
+@@ -154,6 +184,16 @@ impl Model {
+                     ShowWindow(item, SW_HIDE);
+                 }
+             }
++            let page = self.picker.page.get();
++            let pages = self.picker.pages();
++            for (id, enabled) in [(PREVIOUS_PAGE, page > 0), (NEXT_PAGE, page + 1 < pages)] {
++                let item = GetDlgItem(h, id);
++                ShowWindow(item, if types && pages > 1 { SW_SHOW } else { SW_HIDE });
++                if !enabled && GetFocus() == item {
++                    SetFocus(GetDlgItem(h, EXT));
++                }
++                EnableWindow(item, i32::from(enabled));
++            }
+         }
+     }
+     pub(super) fn edit_types(&self, h: HWND, id: i32) -> Result<()> {
+@@ -162,7 +202,7 @@ impl Model {
+             picker
+                 .draft
+                 .replace(self.opts.borrow().extensions(&self.types).to_vec());
+-            picker.active.set(Some(0));
++            picker.show_group(0);
+             self.pages(h, Page::Types);
+         } else if self.page.get() == Page::Types {
+             match id {
+@@ -182,25 +222,23 @@ impl Model {
+                     }
+                     return Ok(());
+                 }
+-                GROUP..=203 => {
++                id if GROUP_IDS.contains(&id) => {
+                     if let Some(g) = picker.groups.get((id - GROUP) as usize) {
+                         picker.toggle(&g.extensions)
+                     }
+                 }
+-                EXPAND..=213 => {
+-                    let i = (id - EXPAND) as usize;
++                id if CATEGORY_IDS.contains(&id) => {
++                    let i = (id - CATEGORY) as usize;
+                     if i < picker.groups.len() {
+-                        picker
+-                            .active
+-                            .set((picker.active.get() != Some(i)).then_some(i));
++                        picker.show_group(i);
+                     }
+                 }
+-                EXT..=239 => {
+-                    if let Some(e) = picker
+-                        .active
+-                        .get()
+-                        .and_then(|i| picker.groups[i].extensions.get((id - EXT) as usize))
+-                    {
++                PREVIOUS_PAGE if picker.page.get() > 0 => picker.page.set(picker.page.get() - 1),
++                NEXT_PAGE if picker.page.get() + 1 < picker.pages() => {
++                    picker.page.set(picker.page.get() + 1)
++                }
++                id if EXT_IDS.contains(&id) => {
++                    if let Some(e) = picker.visible().get((id - EXT) as usize) {
+                         picker.toggle(std::slice::from_ref(e))
+                     }
+                 }
+@@ -219,7 +257,11 @@ impl Model {
+         let Some(engine) = engine.as_ref() else {
+             return Ok(());
+         };
+-        if engine.host.sandbox || self.removing() || !self.opts.borrow().associations {
++        if engine.host.sandbox
++            || engine.host.machine
++            || self.removing()
++            || !self.opts.borrow().associations
++        {
+             return Ok(());
+         }
+         // The validated product ID only contains ASCII letters, digits, dots and hyphens.
+@@ -249,3 +291,47 @@ impl Model {
+         )
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn page_selection_and_group_toggles_cover_large_lists() {
++        let mut types: Associations = serde_json::from_value(serde_json::json!({
++            "enabled": true, "extensions": ["jpg"], "argument_separator": false
++        }))
++        .unwrap();
++        assert_eq!(Picker::new(&types).groups[0].name, "Documents");
++        types.primary_name = Some("Photos".into());
++        types.extensions = (0..43).map(|n| format!("p{n}")).collect();
++        types.groups.push(ExtensionGroup {
++            name: "Video".into(),
++            extensions: vec!["dvr-ms".into(), "longextension".into()],
++        });
++        let p = Picker::new(&types);
++        assert_eq!(p.groups[0].name, "Photos");
++        assert_eq!(p.pages(), 3);
++        for page in 0..p.pages() {
++            p.page.set(page);
++            p.toggle(p.visible());
++        }
++        assert_eq!(p.mark(GROUP), Some(true));
++        assert_eq!(p.visible(), ["p42"]);
++        assert_eq!(p.mark(EXT), Some(true));
++        assert_eq!(p.mark(EXT + 1), Some(false));
++        p.toggle(p.visible());
++        assert_eq!(p.mark(GROUP), None);
++        p.show_group(1);
++        assert_eq!(p.page.get(), 0);
++        assert_eq!(p.columns(), 1);
++        p.toggle(p.entries());
++        p.show_group(0);
++        assert_eq!(p.count(0), 42);
++        assert_eq!(p.count(1), 2);
++        p.toggle(p.entries());
++        p.toggle(p.entries());
++        assert_eq!(p.mark(GROUP), Some(false));
++        assert_eq!(p.mark(GROUP + 1), Some(true));
++    }
++}
+diff --git a/examples/notestackx/installer.toml b/examples/notestackx/installer.toml
+index 7b8c813..f4a5c40 100644
+--- a/examples/notestackx/installer.toml
++++ b/examples/notestackx/installer.toml
+@@ -1,6 +1,7 @@
+ schema_version = 2
+
+ [app]
++allow_machine = true
+ id = "com.avaxerrr.notestackx"
+ name = "NoteStackX"
+ publisher = "Avaxerrr"
+@@ -36,7 +37,11 @@ extensions = ["rs", "py", "js", "ts", "jsx", "tsx", "html", "css", "c", "cpp", "
+
+ [[associations.groups]]
+ name = "Other text files"
+-extensions = ["log", "csv", "tsv", "markdown", "rst"]
++extensions = ["log", "csv", "tsv", "markdown", "rst", "htm"]
++
++[[associations.groups]]
++name = "Office imports and PDF reader"
++extensions = ["docx", "rtf", "odt", "xlsx", "pdf"]
+
+ [appearance]
+ accent = "#b9a8ff"
+diff --git a/test-package.ps1 b/test-package.ps1
+index 50ea198..56e4de5 100644
+--- a/test-package.ps1
++++ b/test-package.ps1
+@@ -62,4 +62,19 @@ foreach ($link in 'Programs/NoteStackX.lnk','Desktop/NoteStackX.lnk') {
+     if (Test-Path -LiteralPath (Join-Path $box $link)) {throw 'Shortcut left behind'}
+ }
+ $null = Invoke-SetupCheck @('uninstall')
+-Write-Output 'Isolated install, repeat install, verification, repair, uninstaller and data preservation passed.'
++$formats = 'md,html,csv,tsv,htm,docx,rtf,odt,xlsx,pdf'
++$shared = Invoke-SetupCheck @('install','--all-users','--desktop','true','--extensions',$formats)
++if ($shared.scope -ne 'machine' -or $shared.directory -ne (Join-Path $box 'Program Files/NoteStackX')) {throw 'Wrong shared destination'}
++foreach ($link in 'CommonPrograms/NoteStackX.lnk','PublicDesktop/NoteStackX.lnk') {
++    if (!(Test-Path -LiteralPath (Join-Path $box $link))) {throw "Missing shared shortcut $link"}
++}
++if ((Invoke-SetupCheck @('status')).installed) {throw 'Shared setup changed per-user state'}
++$null = Invoke-SetupCheck @('repair','--all-users')
++$verified = Invoke-SetupCheck @('verify','--all-users')
++if (!$verified.healthy -or ($verified.registered_extensions -join ',') -ne $formats) {throw 'Shared repair lost file types'}
++$null = Invoke-SetupCheck @('uninstall','--all-users') 0 (Join-Path $shared.directory '.setup/maintenance.exe')
++if ((Invoke-SetupCheck @('status','--all-users')).installed) {throw 'Shared app still registered'}
++foreach ($link in 'CommonPrograms/NoteStackX.lnk','PublicDesktop/NoteStackX.lnk') {
++    if (Test-Path -LiteralPath (Join-Path $box $link)) {throw "Shared shortcut left behind $link"}
++}
++Write-Output 'Isolated user and machine installation, format selection, verification, repair, uninstall and data preservation passed.'
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+new file mode 100644
+index 0000000..222c427
+--- /dev/null
++++ b/.cargo/config.toml
+@@ -0,0 +1,3 @@
++# Setup must start on clean Windows without the Visual C++ redistributable.
++[target.x86_64-pc-windows-msvc]
++rustflags = ["-C", "target-feature=+crt-static"]

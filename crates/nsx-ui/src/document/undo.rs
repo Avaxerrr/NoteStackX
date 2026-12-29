@@ -117,6 +117,7 @@ impl Tab {
             Some(Change::Document(old)) => {
                 if self.rich.as_ref().map(|r| &r.images) != old.rich.as_ref().map(|r| &r.images) {
                     self.pictures.clear();
+                    self.media.partial.clear();
                 }
                 self.rich = old.rich;
                 self.typing_style = None;

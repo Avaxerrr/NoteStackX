@@ -2,13 +2,15 @@
 
 ## Install on Windows
 
-Run **NoteStackX-Installer.exe** for the standard Windows x64 edition. Setup works offline and installs for your account. The default folder is `%LOCALAPPDATA%\Programs\NoteStackX`. Pick a dedicated folder and choose your shortcuts. If a portable copy already owns the Open with entry, remove the registration in that copy first or turn off registration during setup.
+Run **NoteStackX-Installer.exe** for the Windows x64 edition. On a fresh install, choose **Just me** (the default) for your account or **All users** to share the program on this PC. Just me uses your Local AppData Programs folder and allows a custom destination. All users uses Program Files, creates shared shortcuts if selected and requests administrator approval when needed.
+
+Each Windows account keeps its own drafts, preferences, history and default apps. Reopening setup maintains the existing installation. To switch scope, save your work, close the app, uninstall the old copy and run setup again. If a portable copy already owns the Open with entry, remove the registration in that copy first or turn off registration during setup.
 
 ### Choose file types
 
 1. Leave **Add NoteStackX to “Open with”** checked to register the editor for `.txt`, `.md`, `.nsx` and `.nsxd`. Clear it to skip registration.
 2. Select **File types** to customize the list. Check a group to select all its extensions or click the group name to expand it and choose individual types. A dash means some types are selected. Choose **Apply** to return to setup.
-3. To make NoteStackX your default editor, check **Open Windows Settings after setup to choose defaults** and select **Install**. In Windows, confirm NoteStackX for the extensions you want. You can also use **Choose defaults for NoteStackX** on the completion page. Setup leaves existing defaults unchanged.
+3. **Office imports and PDF reader** is optional. Select only the types you want to open in NoteStackX. Choose your defaults separately under **Windows Settings → Apps → Default apps** for each account. Personal setup can open Settings for you.
 
 When NoteStackX is your default, Explorer can show a lined page for plain text, a blue Markdown mark for `.md` and `.markdown`, a violet NoteStackX mark for `.nsx` and `.nsxd`, teal code brackets for programming files such as `.py`, and an orange gear for configuration files such as `.json` and `.env`. Windows may keep the previous icon for an existing default. In that case, reselect NoteStackX for that extension in **Default apps**.
 
@@ -49,6 +51,23 @@ Open **View → About & updates** or choose **About & updates** at the bottom of
 **Check at startup** is off by default. Checks contact GitHub without sending notes, filenames, account credentials or recovery data. GitHub receives your network address. Private windows allow manual checks only. You can also download a ZIP from **Release history** to refresh the offline guides.
 
 Select **MIT License** at the bottom of **About & updates** to read the [project license](../LICENSE) offline.
+
+## Tables, Office files and PDF
+
+Use **File → Open** or drop a file into the editor. These features are available in 0.1.2.
+
+| File | How to use it |
+| --- | --- |
+| CSV and TSV | Switch between **Source** and **Table**. Use the arrows beside the row and column counts to move through groups of 20 rows and up to 8 columns. Edit a cell directly. Select a column heading to resize or sort it. Sorting is alphabetical, keeps the first row fixed and includes filtered rows. Filter searches text and keeps the first row visible. Change the filter to refresh matches after editing a cell. Add rows or columns at the end. Use Source for multiline fields, very long cells and bulk paste. |
+| DOCX | Import an editable copy with text, basic direct styles, paragraph alignment and supported PNG/JPEG pictures. Table cells become tab-separated text. Use **File → Export Word copy** to create a **new** .docx file. Export never replaces an existing file or changes the tab's save destination. |
+| RTF and ODT | Import an editable copy. RTF understands Unicode and Windows-1252 with basic emphasis and alignment. ODT imports paragraph text, headings, spaces, line breaks and tabs. |
+| XLSX | Open the first visible worksheet as a TSV draft. Values use their stored representation. Dates may appear as numbers. Formulas are never run and cells without a cached result show [uncalculated]. Save the copy as TSV. |
+| HTML and HTM | Choose **Text preview** to read the page offline without running scripts or fetching resources. Return to **Source** to edit. |
+| PDF | On Windows, use **Previous**, **Next**, **Zoom in** and **Fit page**. Arrow keys and Page Up/Down also navigate. Close with Esc. The viewer keeps a read-only copy in memory. Reopen the PDF to see changes made elsewhere. Use **Print preview → Print → Microsoft Print to PDF** to create a PDF from an editable note. |
+
+**Keep the original Office file.** Save a converted rich copy as .nsx. Conversion can omit styles, links, comments, revision history, pictures, other sheets and page layout. Word export uses the current text and supported rich styles. Review the result before sharing. Legacy .doc and .xls files and encrypted Office files are unsupported.
+
+Office and PDF inputs are limited to 32 MiB. RTF, individual XML parts and converted text have a 16 MiB limit. Rich notes allow eight PNG/JPEG pictures totaling up to 4 MiB. Thumbnails load as you approach them. Open the picture gallery to see them all. Table view accepts up to 2 MB, 100,000 cells and 128 columns. CSV detects a comma, semicolon or tab from the first record. HTML preview accepts up to 2 MB.
 
 ## Tabs and the custom title bar
 
