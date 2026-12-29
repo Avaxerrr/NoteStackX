@@ -407,7 +407,7 @@ index df0d88c..420527a 100644
      let action = a.action.ok_or_else(|| {
          anyhow::anyhow!("Specify install, repair, upgrade, uninstall, status or verify")
 diff --git a/crates/installer-runtime/src/platform.rs b/crates/installer-runtime/src/platform.rs
-index 77c414e..e51c06e 100644
+index 77c414e..1333997 100644
 --- a/crates/installer-runtime/src/platform.rs
 +++ b/crates/installer-runtime/src/platform.rs
 @@ -1,4 +1,4 @@
@@ -492,7 +492,73 @@ index 77c414e..e51c06e 100644
  pub fn pick_folder(owner: isize) -> Result<Option<String>> {
      let _apartment = Apartment::enter()?;
      // SAFETY: modal on the owner thread. Free the shell string after copying.
-@@ -133,19 +190,40 @@ fn command(r: &Receipt) -> String {
+@@ -68,6 +125,55 @@ impl Drop for Apartment {
+         unsafe { CoUninitialize() }
+     }
+ }
++fn owns_link(target: &str, exe: &Path) -> bool {
++    if target.eq_ignore_ascii_case(&exe.to_string_lossy()) {
++        return true;
++    }
++    // The shell expands 8.3 folder names (for example RUNNER~1 in TEMP).
++    // Expand only our own directory. Never resolve a shortcut's untrusted
++    // target or match by file identity, which would include other hard links.
++    let (Some(dir), Some(name)) = (exe.parent(), exe.file_name()) else {
++        return false;
++    };
++    let mut long = vec![0u16; 32768];
++    // SAFETY: the input HSTRING and the writable UTF-16 slice outlive the call.
++    let len = unsafe {
++        windows::Win32::Storage::FileSystem::GetLongPathNameW(&HSTRING::from(dir), Some(&mut long))
++    } as usize;
++    len > 0
++        && len < long.len()
++        && String::from_utf16(&long[..len]).is_ok_and(|folder| {
++            target.eq_ignore_ascii_case(&Path::new(&folder).join(name).to_string_lossy())
++        })
++}
++
++#[test]
++fn shortcut_ownership_accepts_expanded_directories_only_for_our_target() -> Result<()> {
++    let root = tempfile::tempdir()?;
++    let folder = root.path().join("Folder with a long name");
++    fs::create_dir(&folder)?;
++    let mut short = vec![0u16; 32768];
++    // SAFETY: the input path and output slice are valid for this call.
++    let len = unsafe {
++        windows::Win32::Storage::FileSystem::GetShortPathNameW(
++            &HSTRING::from(folder.as_path()),
++            Some(&mut short),
++        )
++    } as usize;
++    assert!(len > 0 && len < short.len());
++    let exe = Path::new(&String::from_utf16(&short[..len])?).join("Demo.exe");
++    let full = fs::canonicalize(&folder)?;
++    let long = full.to_string_lossy();
++    let dir = Path::new(long.trim_start_matches(r"\\?\"));
++    assert!(owns_link(&dir.join("Demo.exe").to_string_lossy(), &exe));
++    assert!(!owns_link(&dir.join("Other.exe").to_string_lossy(), &exe));
++    assert!(!owns_link(
++        &root.path().join("Demo.exe").to_string_lossy(),
++        &exe
++    ));
++    Ok(())
++}
++
+ fn link(file: &Path, exe: &Path, enable: bool, check: bool) -> Result<bool> {
+     let _com = Apartment::enter()?;
+     // SAFETY: ShellLink is created and used in this apartment. The output
+@@ -81,8 +187,7 @@ fn link(file: &Path, exe: &Path, enable: bool, check: bool) -> Result<bool> {
+             persist.Load(&dest, STGM_READ)?;
+             shell.GetPath(&mut path, std::ptr::null_mut(), 0)?;
+             let end = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+-            let owned =
+-                String::from_utf16(&path[..end])?.eq_ignore_ascii_case(&exe.to_string_lossy());
++            let owned = owns_link(&String::from_utf16(&path[..end])?, exe);
+             if !owned {
+                 ensure!(
+                     !enable,
+@@ -133,19 +238,40 @@ fn command(r: &Receipt) -> String {
  }
 
  impl Host {
@@ -534,7 +600,7 @@ index 77c414e..e51c06e 100644
              });
          }
          Ok(Self {
-@@ -154,8 +232,30 @@ impl Host {
+@@ -154,8 +280,30 @@ impl Host {
              programs: known(&FOLDERID_Programs)?,
              desktop: known(&FOLDERID_Desktop)?,
              sandbox: false,
@@ -565,7 +631,7 @@ index 77c414e..e51c06e 100644
 
      fn get(&self, key: &str, name: &str) -> Result<Option<String>> {
          let Some(k) = optional(self.root.open_subkey(key))? else {
-@@ -238,17 +338,24 @@ impl Host {
+@@ -238,17 +386,24 @@ impl Host {
              let key = format!(r"Software\Classes\{name}");
              let open = format!(r"{key}\shell\open\command");
              if let Some(id) = icon {
@@ -600,7 +666,7 @@ index 77c414e..e51c06e 100644
                  }
              }
              if !check && enable {
-@@ -279,6 +386,57 @@ impl Host {
+@@ -279,6 +434,57 @@ impl Host {
          }
          let mapping = format!(r"{cap}\FileAssociations");
          for ext in selected {
@@ -658,7 +724,7 @@ index 77c414e..e51c06e 100644
              let class = class(r, ext);
              let ext = format!(".{ext}");
              let list = format!(r"Software\Classes\{ext}\OpenWithProgids");
-@@ -318,7 +476,7 @@ impl Host {
+@@ -318,7 +524,7 @@ impl Host {
              self.get(&uninstall_key(&r.app().id), "ReceiptSHA256")?
                  .as_deref()
                  == Some(&digest.sha256),
@@ -667,7 +733,7 @@ index 77c414e..e51c06e 100644
          );
          Ok(())
      }
-@@ -333,7 +491,8 @@ impl Host {
+@@ -333,7 +539,8 @@ impl Host {
          Ok(links
              && types
              && self.get(&key, "DisplayVersion")?.as_deref() == Some(&r.app().version.to_string())
@@ -677,7 +743,7 @@ index 77c414e..e51c06e 100644
      }
 
      fn apply(&self, r: &Receipt, enable: bool) -> Result<()> {
-@@ -356,10 +515,10 @@ impl Host {
+@@ -356,10 +563,10 @@ impl Host {
              k.set_value("Publisher", &a.publisher)?;
              k.set_value("DisplayVersion", &a.version.to_string())?;
              k.set_value("DisplayIcon", &format!("\"{}\",0", r.exe().display()))?;
