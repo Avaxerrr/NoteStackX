@@ -1,4 +1,8 @@
-NoteStackX 0.1.2
+NoteStackX 0.1.3
+
+Explorer shows file types such as Text Document, Markdown Document and CSV File when NoteStackX is the default. Setup keeps your selected file types. Portable users can register the updated copy again under Explorer · Open with. If an old label remains, reselect NoteStackX for that extension in Windows Default apps.
+
+Also available since 0.1.2
 
 Fresh Windows installs offer Just me or All users. Upgrades keep your existing scope. To change it, save your work, close the app and uninstall before running setup again.
 

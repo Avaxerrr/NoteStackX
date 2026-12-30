@@ -64,10 +64,31 @@ fn listen(key: u32, notify: Box<dyn Fn() + Send>) -> Result<Registration, String
 }
 
 // Keep these ProgIDs and negative icon resource IDs aligned with the installer.
-const TYPES: [(&str, u16, &[&str]); 3] = [
-    ("NoteStackX.Document", 2, &[".txt"]),
-    ("NoteStackX.Document.3", 3, &[".md"]),
-    ("NoteStackX.Document.4", 4, &[".nsx", ".nsxd"]),
+struct FileType {
+    class: &'static str,
+    icon: u16,
+    label: &'static str,
+    extensions: &'static [&'static str],
+}
+const TYPES: [FileType; 3] = [
+    FileType {
+        class: "NoteStackX.Document",
+        icon: 2,
+        label: "Text Document",
+        extensions: &[".txt"],
+    },
+    FileType {
+        class: "NoteStackX.Document.3",
+        icon: 3,
+        label: "Markdown Document",
+        extensions: &[".md"],
+    },
+    FileType {
+        class: "NoteStackX.Document.4",
+        icon: 4,
+        label: "NoteStackX Document",
+        extensions: &[".nsx", ".nsxd"],
+    },
 ];
 
 fn command(exe: &std::path::Path) -> Result<String, String> {
@@ -99,7 +120,13 @@ fn set_string(root: HKEY, key: &str, data: &str) -> windows::core::Result<()> {
 fn register(root: HKEY, enable: bool, cmd: &str) -> Result<(), String> {
     let mut owned = Vec::new();
     // Check every class before changing any of them.
-    for (name, id, extensions) in TYPES {
+    for FileType {
+        class: name,
+        icon: id,
+        extensions,
+        label,
+    } in TYPES
+    {
         let class = format!(r"Software\Classes\{name}");
         let open = format!(r"{class}\shell\open\command");
         let mut current = vec![0u16; 65536];
@@ -129,14 +156,14 @@ fn register(root: HKEY, enable: bool, cmd: &str) -> Result<(), String> {
             } else if !enable {
                 continue;
             }
-            owned.push((name, id, extensions, class, open));
+            owned.push((name, id, extensions, class, open, label));
         }
     }
-    for (name, id, extensions, class, open) in owned {
+    for (name, id, extensions, class, open, label) in owned {
         // SAFETY: synchronous writes below use only the preflighted per-user classes.
         unsafe {
             if enable {
-                set_string(root, &class, "NoteStackX document").map_err(|e| e.to_string())?;
+                set_string(root, &class, label).map_err(|e| e.to_string())?;
                 set_string(root, &open, cmd).map_err(|e| e.to_string())?;
                 let exe = cmd.strip_suffix(" -- \"%1\"").unwrap_or(cmd);
                 set_string(
@@ -213,10 +240,58 @@ fn explorer_entries_in_a_disposable_private_hive() {
             .unwrap();
     }
     let original = command(std::path::Path::new(r"C:\Fixture folder\NoteStackX.exe")).unwrap();
+    let read = |key: &str| {
+        let mut data = [0u16; 512];
+        let mut bytes = std::mem::size_of_val(&data) as u32;
+        // SAFETY: the private hive and output buffer live through the call.
+        let status = unsafe {
+            RegGetValueW(
+                root,
+                &HSTRING::from(key),
+                None,
+                RRF_RT_REG_SZ,
+                None,
+                Some(data.as_mut_ptr().cast()),
+                Some(&mut bytes),
+            )
+        };
+        if status == ERROR_FILE_NOT_FOUND {
+            return None;
+        }
+        status.ok().unwrap();
+        Some(String::from_utf16(&data[..bytes as usize / 2 - 1]).unwrap())
+    };
+    let txt = r"Software\Classes\NoteStackX.Document";
+    let md = r"Software\Classes\NoteStackX.Document.3";
+    let native = r"Software\Classes\NoteStackX.Document.4";
+    let default = r"Software\Classes\.txt";
+    set_string(root, default, "Existing.Text.Handler").unwrap();
     register(root, true, &original).unwrap();
+    for key in [txt, md, native] {
+        set_string(root, key, "NoteStackX document").unwrap();
+    }
     register(root, true, &original).unwrap();
+    for (key, label, id) in [
+        (txt, "Text Document", 2),
+        (md, "Markdown Document", 3),
+        (native, "NoteStackX Document", 4),
+    ] {
+        assert_eq!(read(key).as_deref(), Some(label));
+        assert_eq!(
+            read(&format!(r"{key}\DefaultIcon")),
+            Some(format!(r#""C:\Fixture folder\NoteStackX.exe",-{id}"#))
+        );
+        assert_eq!(
+            read(&format!(r"{key}\shell\open\command")).as_ref(),
+            Some(&original)
+        );
+    }
     assert!(register(root, false, "another installation").is_err());
     register(root, false, &original).unwrap();
+    assert_eq!(read(default).as_deref(), Some("Existing.Text.Handler"));
+    for key in [txt, md, native] {
+        assert!(read(key).is_none());
+    }
     register(root, true, "another installation").unwrap();
     register(root, false, "another installation").unwrap();
     // SAFETY: close the only owned handle after all synchronous calls.

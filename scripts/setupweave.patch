@@ -69,7 +69,7 @@ index cb1a97c..a7a7b58 100644
 
  [features]
 diff --git a/crates/installer-core/src/config.rs b/crates/installer-core/src/config.rs
-index 4cbc68d..2ccc8ef 100644
+index 4cbc68d..3354931 100644
 --- a/crates/installer-core/src/config.rs
 +++ b/crates/installer-core/src/config.rs
 @@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
@@ -115,7 +115,7 @@ index 4cbc68d..2ccc8ef 100644
  #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
  #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
  #[serde(deny_unknown_fields)]
-@@ -43,8 +57,15 @@ pub struct Associations {
+@@ -43,8 +57,20 @@ pub struct Associations {
      pub groups: Vec<ExtensionGroup>,
      #[serde(default, skip_serializing_if = "Option::is_none")]
      pub default_icon: Option<u16>,
@@ -128,10 +128,15 @@ index 4cbc68d..2ccc8ef 100644
 +    // An opt-in static shell verb maps to --<name> followed by one file.
 +    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 +    pub verbs: BTreeMap<String, FileVerb>,
++    // Version 3. Preserve earlier receipt encodings when both maps are absent.
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub class_labels: BTreeMap<String, String>,
++    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
++    pub type_names: BTreeMap<String, String>,
  }
  impl Associations {
      pub fn all(&self) -> impl Iterator<Item = &String> {
-@@ -53,7 +74,17 @@ impl Associations {
+@@ -53,7 +79,17 @@ impl Associations {
              .chain(self.groups.iter().flat_map(|g| &g.extensions))
      }
  }
@@ -150,7 +155,12 @@ index 4cbc68d..2ccc8ef 100644
  config_type!(Payload { files:Vec<String> });
 
  #[cfg(feature = "schema")]
-@@ -98,6 +129,10 @@ impl Config {
+@@ -94,10 +130,14 @@ pub fn safe_relative(path: &str) -> bool {
+ impl Config {
+     pub fn validate(&self) -> Result<()> {
+         ensure!(
+-            matches!(self.schema_version, 1 | 2),
++            matches!(self.schema_version, 1..=3),
              "Unsupported configuration version"
          );
          let a = &self.app;
@@ -161,9 +171,12 @@ index 4cbc68d..2ccc8ef 100644
          ensure!(
              (3..=90).contains(&a.id.len())
                  && safe_component(&a.id)
-@@ -130,29 +165,51 @@ impl Config {
+@@ -128,31 +168,53 @@ impl Config {
+         );
+         let types = &self.associations;
          ensure!(
-             self.schema_version == 2
+-            self.schema_version == 2
++            self.schema_version >= 2
                  || (types.groups.is_empty()
 +                    && types.verbs.is_empty()
                      && types.icons.is_empty()
@@ -175,7 +188,14 @@ index 4cbc68d..2ccc8ef 100644
          );
 +        let valid_label =
 +            |s: &str| !s.trim().is_empty() && s.len() <= 32 && !s.chars().any(char::is_control);
-+        ensure!(
+         ensure!(
+-            types.groups.len() <= 3
+-                && types.groups.iter().all(|g| !g.name.trim().is_empty()
+-                    && g.name.len() <= 32
+-                    && !g.name.chars().any(char::is_control)
+-                    && (1..=20).contains(&g.extensions.len()))
+-                && (types.groups.is_empty() || (1..=20).contains(&types.extensions.len())),
+-            "Specify up to three additional groups with 1 to 20 extensions each"
 +            types.groups.len() < MAX_GROUPS,
 +            "Specify at most {MAX_GROUPS} groups including the primary group"
 +        );
@@ -197,14 +217,7 @@ index 4cbc68d..2ccc8ef 100644
 +        } else {
 +            MAX_EXTENSIONS
 +        };
-         ensure!(
--            types.groups.len() <= 3
--                && types.groups.iter().all(|g| !g.name.trim().is_empty()
--                    && g.name.len() <= 32
--                    && !g.name.chars().any(char::is_control)
--                    && (1..=20).contains(&g.extensions.len()))
--                && (types.groups.is_empty() || (1..=20).contains(&types.extensions.len())),
--            "Specify up to three additional groups with 1 to 20 extensions each"
++        ensure!(
 +            types.all().count() <= limit,
 +            "Specify at most {limit} extensions across all groups"
          );
@@ -219,7 +232,7 @@ index 4cbc68d..2ccc8ef 100644
 -                    && used.insert(e)),
 -            "Extensions must be unique lowercase names without a dot"
 +            types.all().all(|e| (1..=24).contains(&e.len())
-+                && (self.schema_version == 2 || !e.contains('-'))
++                && (self.schema_version >= 2 || !e.contains('-'))
 +                && e.split('-').all(|part| !part.is_empty()
 +                    && part
 +                        .bytes()
@@ -229,10 +242,27 @@ index 4cbc68d..2ccc8ef 100644
          );
          ensure!(
              types.icons.keys().all(|e| used.contains(e))
-@@ -163,6 +220,21 @@ impl Config {
+@@ -163,6 +225,38 @@ impl Config {
                      .all(|&id| id > 0),
              "Document icons must reference a declared extension and positive resource ID"
          );
++        ensure!(
++            self.schema_version >= 3
++                || (types.class_labels.is_empty() && types.type_names.is_empty()),
++            "File type descriptions require schema version 3"
++        );
++        let description = |s: &str| valid_label(s) && s.trim() == s && !s.starts_with('@');
++        ensure!(
++            types
++                .type_names
++                .iter()
++                .all(|(ext, label)| used.contains(ext) && description(label))
++                && types.class_labels.iter().all(|(class, label)| {
++                    (class == "default" || types.icons.values().any(|id| &id.to_string() == class))
++                        && description(label)
++                }),
++            "Use literal file type names up to 32 bytes for declared extensions and icon classes"
++        );
 +        ensure!(
 +            types.verbs.len() <= 8
 +                && types.verbs.iter().all(|(name, v)| {
@@ -407,7 +437,7 @@ index df0d88c..420527a 100644
      let action = a.action.ok_or_else(|| {
          anyhow::anyhow!("Specify install, repair, upgrade, uninstall, status or verify")
 diff --git a/crates/installer-runtime/src/platform.rs b/crates/installer-runtime/src/platform.rs
-index 77c414e..1333997 100644
+index 77c414e..e34ddf8 100644
 --- a/crates/installer-runtime/src/platform.rs
 +++ b/crates/installer-runtime/src/platform.rs
 @@ -1,4 +1,4 @@
@@ -558,7 +588,29 @@ index 77c414e..1333997 100644
              if !owned {
                  ensure!(
                      !enable,
-@@ -133,19 +238,40 @@ fn command(r: &Receipt) -> String {
+@@ -116,13 +221,20 @@ fn optional<T>(value: io::Result<T>) -> io::Result<Option<T>> {
+ fn uninstall_key(id: &str) -> String {
+     format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{id}")
+ }
+-fn class(r: &Receipt, ext: &str) -> String {
++fn shared_class(r: &Receipt, ext: &str) -> String {
+     let base = format!("{}.Document", r.app().name);
+     match r.index.config.associations.icons.get(ext) {
+         Some(id) => format!("{base}.{id}"),
+         None => base,
+     }
+ }
++fn class(r: &Receipt, ext: &str) -> String {
++    if r.index.config.associations.type_names.contains_key(ext) {
++        format!("{}.File.{ext}", r.app().name)
++    } else {
++        shared_class(r, ext)
++    }
++}
+ fn command(r: &Receipt) -> String {
+     let separator = if r.index.config.associations.argument_separator {
+         " --"
+@@ -133,19 +245,40 @@ fn command(r: &Receipt) -> String {
  }
 
  impl Host {
@@ -600,7 +652,7 @@ index 77c414e..1333997 100644
              });
          }
          Ok(Self {
-@@ -154,8 +280,30 @@ impl Host {
+@@ -154,9 +287,36 @@ impl Host {
              programs: known(&FOLDERID_Programs)?,
              desktop: known(&FOLDERID_Desktop)?,
              sandbox: false,
@@ -629,9 +681,50 @@ index 77c414e..1333997 100644
 +        self.machine && !self.sandbox && unsafe { !IsUserAnAdmin().as_bool() }
 +    }
 
++    #[cfg(test)]
++    pub fn test_registry(&self) -> &RegKey {
++        assert!(self.sandbox);
++        &self.root
++    }
      fn get(&self, key: &str, name: &str) -> Result<Option<String>> {
          let Some(k) = optional(self.root.open_subkey(key))? else {
-@@ -238,17 +386,24 @@ impl Host {
+             return Ok(None);
+@@ -206,15 +366,20 @@ impl Host {
+         let cap = format!(r"Software\{}\Capabilities", r.app().id);
+         let register = r"Software\RegisteredApplications";
+         let cmd = command(r);
+-        let classes: std::collections::BTreeMap<_, _> = selected
+-            .iter()
+-            .map(|ext| {
+-                (
+-                    class(r, ext),
+-                    types.icons.get(ext).copied().or(types.default_icon),
+-                )
+-            })
+-            .collect();
++        let mut classes = std::collections::BTreeMap::new();
++        let fallback = format!("{} document", r.app().name);
++        for ext in selected {
++            let group = types.icons.get(ext);
++            let icon = group.copied().or(types.default_icon);
++            let key = group.map_or_else(|| "default".to_owned(), u16::to_string);
++            // Keep old defaults working. Only the current class is advertised
++            // in OpenWithProgids and Capabilities. Never change UserChoice.
++            let label = types.class_labels.get(&key).unwrap_or(&fallback);
++            classes.insert(shared_class(r, ext), (icon, label));
++            if let Some(label) = types.type_names.get(ext) {
++                classes.insert(class(r, ext), (icon, label));
++            }
++        }
+         let mut ok = self.get(register, &r.app().id)?.is_some();
+         for name in classes.keys() {
+             let existing = self.get(&format!(r"Software\Classes\{name}\shell\open\command"), "")?;
+@@ -234,30 +399,36 @@ impl Host {
+             }
+             return Ok(true);
+         }
+-        for (name, icon) in classes {
++        for (name, (icon, label)) in classes {
              let key = format!(r"Software\Classes\{name}");
              let open = format!(r"{key}\shell\open\command");
              if let Some(id) = icon {
@@ -665,8 +758,22 @@ index 77c414e..1333997 100644
 +                    }
                  }
              }
-             if !check && enable {
-@@ -279,6 +434,57 @@ impl Host {
+-            if !check && enable {
++            if check {
++                ok &= self.get(&key, "")?.as_ref() == Some(label);
++            } else if enable {
+                 self.root.create_subkey(&open)?.0.set_value("", &cmd)?;
+-                self.root
+-                    .create_subkey(&key)?
+-                    .0
+-                    .set_value("", &format!("{} document", r.app().name))?;
+-            } else if !check {
++                self.root.create_subkey(&key)?.0.set_value("", label)?;
++            } else {
+                 for suffix in [r"\shell\open\command", r"\shell\open", r"\shell", ""] {
+                     self.erase(&format!("{key}{suffix}"), "")?;
+                 }
+@@ -279,6 +450,57 @@ impl Host {
          }
          let mapping = format!(r"{cap}\FileAssociations");
          for ext in selected {
@@ -724,7 +831,18 @@ index 77c414e..1333997 100644
              let class = class(r, ext);
              let ext = format!(".{ext}");
              let list = format!(r"Software\Classes\{ext}\OpenWithProgids");
-@@ -318,7 +524,7 @@ impl Host {
+@@ -300,7 +522,9 @@ impl Host {
+                     .set_value(&ext, &class)?;
+             } else {
+                 self.erase(&list, &class)?;
+-                self.erase(&mapping, &ext)?;
++                if self.get(&mapping, &ext)?.as_ref() == Some(&class) {
++                    self.erase(&mapping, &ext)?;
++                }
+             }
+         }
+         if !check && !enable {
+@@ -318,7 +542,7 @@ impl Host {
              self.get(&uninstall_key(&r.app().id), "ReceiptSHA256")?
                  .as_deref()
                  == Some(&digest.sha256),
@@ -733,7 +851,7 @@ index 77c414e..1333997 100644
          );
          Ok(())
      }
-@@ -333,7 +539,8 @@ impl Host {
+@@ -333,7 +557,8 @@ impl Host {
          Ok(links
              && types
              && self.get(&key, "DisplayVersion")?.as_deref() == Some(&r.app().version.to_string())
@@ -743,7 +861,7 @@ index 77c414e..1333997 100644
      }
 
      fn apply(&self, r: &Receipt, enable: bool) -> Result<()> {
-@@ -356,10 +563,10 @@ impl Host {
+@@ -356,10 +581,10 @@ impl Host {
              k.set_value("Publisher", &a.publisher)?;
              k.set_value("DisplayVersion", &a.version.to_string())?;
              k.set_value("DisplayIcon", &format!("\"{}\",0", r.exe().display()))?;
@@ -757,7 +875,7 @@ index 77c414e..1333997 100644
              k.set_value(
                  "EstimatedSize",
 diff --git a/crates/installer-runtime/src/tests.rs b/crates/installer-runtime/src/tests.rs
-index 463ec9d..68eb48d 100644
+index 463ec9d..695d4ab 100644
 --- a/crates/installer-runtime/src/tests.rs
 +++ b/crates/installer-runtime/src/tests.rs
 @@ -23,7 +23,14 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
@@ -775,10 +893,18 @@ index 463ec9d..68eb48d 100644
              config.associations.icons.insert("alt".into(), 3);
              config
                  .associations
-@@ -33,6 +40,21 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
+@@ -33,6 +40,29 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
                      extensions: vec!["alt".into(), "log".into()],
                  });
          }
++        if v == 4 {
++            config.schema_version = 3;
++            let types = &mut config.associations;
++            types
++                .class_labels
++                .insert("default".into(), "Demo Document".into());
++            types.type_names.insert("log".into(), "Log File".into());
++        }
 +        if v >= 5 {
 +            let types = &mut config.associations;
 +            types.primary_name = Some("Pictures".into());
@@ -797,7 +923,7 @@ index 463ec9d..68eb48d 100644
          let main = vec![v; 1500];
          let guide = b"demo documentation";
          let index = Manifest {
-@@ -54,12 +76,77 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
+@@ -54,12 +84,77 @@ fn fixture(dir: &Path, v: u8) -> PathBuf {
      src
  }
  fn engine(dir: &Path, v: u8) -> Engine {
@@ -876,7 +1002,7 @@ index 463ec9d..68eb48d 100644
  #[test]
  fn lifecycle_including_repair_and_downgrade() {
      let d = tempdir().unwrap();
-@@ -153,7 +240,7 @@ fn reject_corrupt_packages_and_unsafe_folders() {
+@@ -153,7 +248,7 @@ fn reject_corrupt_packages_and_unsafe_folders() {
      let mut bytes = fs::read(&src).unwrap();
      bytes[4] ^= 1;
      fs::write(&src, bytes).unwrap();
@@ -885,7 +1011,7 @@ index 463ec9d..68eb48d 100644
      for f in [
          r"C:\",
          r"..\demo",
-@@ -248,6 +335,18 @@ fn reject_unknown_duplicates_and_invalid_icon_configuration() {
+@@ -248,6 +343,18 @@ fn reject_unknown_duplicates_and_invalid_icon_configuration() {
      cfg.associations.icons.insert("missing".into(), 4);
      assert!(cfg.validate().is_err());
      cfg.associations.icons.clear();
@@ -904,7 +1030,7 @@ index 463ec9d..68eb48d 100644
      cfg.associations.groups[0].extensions.push("demo".into());
      assert!(cfg.validate().is_err());
      cfg.associations.groups[0].extensions.pop();
-@@ -257,3 +356,79 @@ fn reject_unknown_duplicates_and_invalid_icon_configuration() {
+@@ -257,3 +364,188 @@ fn reject_unknown_duplicates_and_invalid_icon_configuration() {
      cfg.schema_version = 1;
      assert!(cfg.validate().is_err());
  }
@@ -983,6 +1109,115 @@ index 463ec9d..68eb48d 100644
 +    assert!(legacy.validate().is_err());
 +    legacy.schema_version = 2;
 +    legacy.validate().unwrap();
++}
++
++#[test]
++fn file_type_descriptions_are_versioned_and_checked() {
++    let temp = tempdir().unwrap();
++    let mut cfg = engine(temp.path(), 4).pkg.index.config;
++    cfg.validate().unwrap();
++    cfg.schema_version = 2;
++    assert!(cfg.validate().is_err());
++    cfg.schema_version = 3;
++    for (ext, label) in [
++        ("unknown", "Other"),
++        ("log", " "),
++        ("log", "@resource"),
++        ("log", "Bad\nName"),
++    ] {
++        let mut invalid = cfg.clone();
++        invalid
++            .associations
++            .type_names
++            .insert(ext.into(), label.into());
++        assert!(invalid.validate().is_err());
++    }
++    cfg.associations
++        .class_labels
++        .insert("999".into(), "Other".into());
++    assert!(cfg.validate().is_err());
++}
++
++#[test]
++fn explorer_names_upgrade_repair_and_uninstall_in_both_scopes() -> Result<()> {
++    for machine in [false, true] {
++        let temp = tempdir()?;
++        let dir = temp.path();
++        let open = |v| Engine::open(fixture(dir, v), Host::new(Some(dir), machine)?, None);
++        let mut old = open(3)?;
++        let classes = r"Software\Classes";
++        let cap = r"Software\org.test.demo\Capabilities\FileAssociations";
++        let txt = format!(r"{classes}\Demo.Document");
++        let log = format!(r"{classes}\Demo.File.log");
++        let other = format!(r"{classes}\.log");
++        let choices = format!(r"{other}\OpenWithProgids");
++        let root = old.host.test_registry();
++        root.create_subkey(&other)?.0.set_value("", &"Other.Log")?;
++        root.create_subkey(&choices)?
++            .0
++            .set_value("Other.Log", &"")?;
++        old.options.select(
++            &old.pkg.index.config.associations,
++            &["demo".into(), "log".into()],
++        )?;
++        old.run(Action::Install, &pass)?;
++        assert_eq!(
++            root.open_subkey(cap)?.get_value::<String, _>(".log")?,
++            "Demo.Document"
++        );
++        drop(old);
++        let mut new = open(4)?;
++        let root = new.host.test_registry();
++        let read = |key: &str, value: &str| root.open_subkey(key)?.get_value::<String, _>(value);
++        assert!(
++            new.run(Action::Upgrade, &|pct, _| {
++                if pct == 98 {
++                    bail!("Simulated interruption")
++                }
++                Ok(())
++            })
++            .is_err()
++        );
++        assert_eq!(read(cap, ".log")?, "Demo.Document");
++        assert!(read(&log, "").is_err());
++        new.run(Action::Upgrade, &pass)?;
++        assert_eq!(read(cap, ".demo")?, "Demo.Document");
++        assert_eq!(read(cap, ".log")?, "Demo.File.log");
++        assert_eq!(read(&txt, "")?, "Demo Document");
++        assert_eq!(read(&log, "")?, "Log File");
++        assert_eq!(
++            read(&format!(r"{txt}\DefaultIcon"), "")?,
++            read(&format!(r"{log}\DefaultIcon"), "")?
++        );
++        assert!(
++            root.open_subkey(&choices)?
++                .get_raw_value("Demo.Document")
++                .is_err()
++        );
++        assert!(
++            root.open_subkey(&choices)?
++                .get_raw_value("Demo.File.log")
++                .is_ok()
++        );
++        root.create_subkey(&log)?.0.set_value("", &"Wrong")?;
++        assert_eq!(new.run(Action::Verify, &pass)?["healthy"], false);
++        new.run(Action::Repair, &pass)?;
++        assert_eq!(read(&log, "")?, "Log File");
++        new.options
++            .select(&new.pkg.index.config.associations, &["demo".into()])?;
++        new.run(Action::Repair, &pass)?;
++        assert!(read(&log, "").is_err());
++        assert!(read(cap, ".log").is_err());
++        new.run(Action::Uninstall, &pass)?;
++        assert!(read(&txt, "").is_err());
++        assert_eq!(read(&other, "")?, "Other.Log");
++        assert!(
++            root.open_subkey(&choices)?
++                .get_raw_value("Other.Log")
++                .is_ok()
++        );
++    }
++    Ok(())
 +}
 diff --git a/crates/installer-runtime/src/transaction.rs b/crates/installer-runtime/src/transaction.rs
 index 9bfbbdc..6fc4bef 100644
@@ -2068,18 +2303,47 @@ index 819b93f..07042dc 100644
 +    }
 +}
 diff --git a/examples/notestackx/installer.toml b/examples/notestackx/installer.toml
-index 7b8c813..f4a5c40 100644
+index 7b8c813..4858a5b 100644
 --- a/examples/notestackx/installer.toml
 +++ b/examples/notestackx/installer.toml
 @@ -1,6 +1,7 @@
- schema_version = 2
+-schema_version = 2
++schema_version = 3
 
  [app]
 +allow_machine = true
  id = "com.avaxerrr.notestackx"
  name = "NoteStackX"
  publisher = "Avaxerrr"
-@@ -36,7 +37,11 @@ extensions = ["rs", "py", "js", "ts", "jsx", "tsx", "html", "css", "c", "cpp", "
+@@ -26,6 +27,27 @@ icons = {
+     json = 6, toml = 6, yaml = 6, yml = 6, xml = 6, ini = 6, cfg = 6, conf = 6, env = 6,
+ }
+
++# Existing Windows defaults refer to these shared document classes.
++class_labels = {
++    default = "Text Document", 3 = "Markdown Document", 4 = "NoteStackX Document",
++    5 = "Source Code File", 6 = "Configuration File",
++}
++# Separate Windows types can share the same icon resource.
++type_names = {
++    log = "Log File", csv = "CSV File", tsv = "TSV File", rst = "reStructuredText Document",
++    docx = "Word Document", rtf = "Rich Text Document", odt = "OpenDocument Text",
++    xlsx = "Excel Workbook", pdf = "PDF Document",
++    json = "JSON File", toml = "TOML File", yaml = "YAML File", yml = "YAML File",
++    xml = "XML Document", ini = "INI File", cfg = "Configuration File",
++    conf = "Configuration File", env = "Environment File",
++    rs = "Rust Source File", py = "Python Script", js = "JavaScript File", ts = "TypeScript File",
++    jsx = "JavaScript JSX File", tsx = "TypeScript TSX File", html = "HTML Document",
++    htm = "HTML Document", css = "CSS Stylesheet", c = "C Source File",
++    cpp = "C++ Source File", h = "C/C++ Header File", cs = "C# Source File",
++    java = "Java Source File", go = "Go Source File", rb = "Ruby Script", php = "PHP Script",
++    sql = "SQL Script", sh = "Shell Script", ps1 = "PowerShell Script", lua = "Lua Script",
++}
++
+ [[associations.groups]]
+ name = "Configuration and data"
+ extensions = ["json", "toml", "yaml", "yml", "xml", "ini", "cfg", "conf", "env"]
+@@ -36,7 +58,11 @@ extensions = ["rs", "py", "js", "ts", "jsx", "tsx", "html", "css", "c", "cpp", "
 
  [[associations.groups]]
  name = "Other text files"
@@ -2093,10 +2357,29 @@ index 7b8c813..f4a5c40 100644
  [appearance]
  accent = "#b9a8ff"
 diff --git a/test-package.ps1 b/test-package.ps1
-index 50ea198..56e4de5 100644
+index 50ea198..3f3756b 100644
 --- a/test-package.ps1
 +++ b/test-package.ps1
-@@ -62,4 +62,19 @@ foreach ($link in 'Programs/NoteStackX.lnk','Desktop/NoteStackX.lnk') {
+@@ -22,6 +22,18 @@ if ($folder -ne (Join-Path $box 'LocalAppData/Programs/NoteStackX')) {throw 'Une
+ $receipt = Get-Content -LiteralPath (Join-Path $folder '.setup/receipt.json') -Raw | ConvertFrom-Json
+ $types = $receipt.index.config.associations
+ if ($types.default_icon -ne 2) {throw 'Unexpected text icon'}
++if ($receipt.version -ne 3 -or $types.class_labels.default -cne 'Text Document' -or
++    $types.class_labels.'3' -cne 'Markdown Document' -or $types.class_labels.'4' -cne 'NoteStackX Document') {
++    throw 'Missing primary Explorer descriptions'
++}
++$declared = @($types.extensions) + @($types.groups | ForEach-Object { $_.extensions })
++foreach ($ext in $declared) {
++    if ($ext -notin 'txt','md','markdown','nsx','nsxd' -and !$types.type_names.$ext) {
++        throw "Missing Explorer type for .$ext"
++    }
++}
++if ($types.type_names.csv -cne 'CSV File' -or $types.type_names.pdf -cne 'PDF Document' -or
++    $types.type_names.py -cne 'Python Script') {throw 'Unexpected Explorer descriptions'}
+ $icons = @{ 'Programming and scripting' = 5; 'Configuration and data' = 6 }
+ foreach ($name in $icons.Keys) {
+     $group = $types.groups | Where-Object name -eq $name
+@@ -62,4 +74,19 @@ foreach ($link in 'Programs/NoteStackX.lnk','Desktop/NoteStackX.lnk') {
      if (Test-Path -LiteralPath (Join-Path $box $link)) {throw 'Shortcut left behind'}
  }
  $null = Invoke-SetupCheck @('uninstall')

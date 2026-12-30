@@ -12,7 +12,9 @@ Each Windows account keeps its own drafts, preferences, history and default apps
 2. Select **File types** to customize the list. Check a group to select all its extensions or click the group name to expand it and choose individual types. A dash means some types are selected. Choose **Apply** to return to setup.
 3. **Office imports and PDF reader** is optional. Select only the types you want to open in NoteStackX. Choose your defaults separately under **Windows Settings → Apps → Default apps** for each account. Personal setup can open Settings for you.
 
-When NoteStackX is your default, Explorer can show a lined page for plain text, a blue Markdown mark for `.md` and `.markdown`, a violet NoteStackX mark for `.nsx` and `.nsxd`, teal code brackets for programming files such as `.py`, and an orange gear for configuration files such as `.json` and `.env`. Windows may keep the previous icon for an existing default. In that case, reselect NoteStackX for that extension in **Default apps**.
+When NoteStackX is your default, Explorer's **Type** column can show **Text Document** for `.txt`, **Markdown Document** for `.md` and `.markdown`, **CSV File** for `.csv`, **Python Script** for `.py`, and **NoteStackX Document** for `.nsx` and `.nsxd`. Icons still group similar formats. The app shown under **Opens with** remains NoteStackX.
+
+Run **Upgrade** to update an installed copy, or register the updated portable copy again under **Explorer · Open with**. Windows keeps your default app choices. If an older association still shows a shared label or icon, reselect NoteStackX for that extension in **Settings → Apps → Default apps**.
 
 ### Repair or remove
 
