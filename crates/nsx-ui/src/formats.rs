@@ -2,7 +2,7 @@ use super::*;
 use crate::design::*;
 use iced::{
     Center, Fill,
-    widget::{button, column, container, image, mouse_area, row, scrollable, text, text_input},
+    widget::{button, column, container, row, scrollable, text, text_input},
 };
 use nsx_application::table::Table;
 mod grid;
@@ -32,37 +32,6 @@ impl Grid {
     }
 }
 #[derive(Clone, Debug)]
-pub(crate) struct RenderedPage {
-    pub document: Arc<dyn nsx_application::PdfDocument>,
-    pub image: image::Handle,
-}
-impl RenderedPage {
-    fn render(document: Arc<dyn nsx_application::PdfDocument>, index: u32) -> Result<Self, String> {
-        let image = image::Handle::from_bytes(document.render(index)?);
-        Ok(Self { document, image })
-    }
-}
-pub(crate) struct Pdf {
-    document: Arc<dyn nsx_application::PdfDocument>,
-    previous: Option<(u32, image::Handle)>,
-    pending: Option<(u64, u32)>,
-    path: PathBuf,
-    index: u32,
-    count: u32,
-    image: image::Handle,
-    large: bool,
-}
-impl Pdf {
-    pub(crate) fn title(&self) -> String {
-        format!(
-            "{} ({}/{})",
-            self.path.file_name().unwrap_or_default().to_string_lossy(),
-            self.index + 1,
-            self.count
-        )
-    }
-}
-#[derive(Clone, Debug)]
 pub(crate) enum Action {
     Source,
     Table,
@@ -78,20 +47,15 @@ pub(crate) enum Action {
     Sort(bool),
     AddRow,
     AddColumn,
-    PdfReady(u64, PathBuf, u32, Result<RenderedPage, String>),
-    PdfStep(i32),
-    Zoom,
-    Close,
 }
 fn msg(a: Action) -> Msg {
     Msg::Formats(a)
 }
-fn extension(t: &Tab) -> String {
+fn kind(t: &Tab) -> nsx_application::FileKind {
     t.file
         .as_ref()
-        .and_then(|f| f.path.extension()?.to_str())
-        .unwrap_or(&t.language)
-        .to_ascii_lowercase()
+        .map(|f| nsx_application::FileKind::detect(&f.path))
+        .unwrap_or_else(|| nsx_application::FileKind::extension(&t.language))
 }
 fn grid(t: &Tab) -> Option<&Grid> {
     match &t.extra_view {
@@ -126,7 +90,7 @@ impl App {
                 self.tab_mut().extra_view = View::Source;
                 return focus_editor();
             }
-            Table => self.show_table(extension(self.tab()) == "tsv"),
+            Table => self.show_table(kind(self.tab()) == nsx_application::FileKind::Tsv),
             Html => {
                 let t = self.tab();
                 let (id, rev, source) = (t.id, t.history.revision, t.source());
@@ -138,83 +102,20 @@ impl App {
                 );
             }
             HtmlReady(id, rev, result) => {
-                if self.tab().id == id
-                    && self.tab().history.revision == rev
-                    && matches!(self.tab().extra_view,View::LoadingHtml(r) if r==rev)
+                if let Some(i) = self.index(id)
+                    && self.tabs[i].history.revision == rev
+                    && matches!(self.tabs[i].extra_view,View::LoadingHtml(r) if r==rev)
                 {
                     match result {
-                        Ok(body) => self.tab_mut().extra_view = View::Html(rev, body),
+                        Ok(body) => self.tabs[i].extra_view = View::Html(rev, body),
                         Err(e) => {
-                            self.tab_mut().extra_view = View::Source;
-                            self.issue(e)
+                            self.tabs[i].extra_view = View::Source;
+                            if self.active == i {
+                                self.tell(e)
+                            }
                         }
                     }
                 }
-            }
-            PdfReady(ticket, path, index, result) => {
-                if ticket == self.desktop.pdf_request {
-                    if let Some(p) = &mut self.desktop.pdf {
-                        p.pending = None;
-                    }
-                    match result {
-                        Ok(RenderedPage { document, image }) => {
-                            let previous = self
-                                .desktop
-                                .pdf
-                                .take()
-                                .filter(|p| Arc::ptr_eq(&document, &p.document));
-                            let large = previous.as_ref().is_some_and(|p| p.large);
-                            self.desktop.pdf = Some(Pdf {
-                                path,
-                                index,
-                                count: document.count(),
-                                document,
-                                image,
-                                pending: None,
-                                previous: previous.map(|p| (p.index, p.image)),
-                                large,
-                            });
-                        }
-                        Err(e) => self.issue(e),
-                    }
-                }
-            }
-            PdfStep(step) => {
-                if let Some(pdf) = &mut self.desktop.pdf {
-                    let index = pdf.index.saturating_add_signed(step);
-                    if index < pdf.count && index != pdf.index {
-                        if pdf.pending == Some((self.desktop.pdf_request, index)) {
-                            return Task::none();
-                        }
-                        self.desktop.pdf_request += 1;
-                        let ticket = self.desktop.pdf_request;
-                        if let Some((last, image)) = &mut pdf.previous
-                            && *last == index
-                        {
-                            std::mem::swap(&mut pdf.index, last);
-                            std::mem::swap(&mut pdf.image, image);
-                            pdf.pending = None;
-                            return Task::none();
-                        }
-                        pdf.pending = Some((ticket, index));
-                        let document = pdf.document.clone();
-                        let path = pdf.path.clone();
-                        return effects::work(
-                            move || RenderedPage::render(document, index),
-                            move |r| msg(Action::PdfReady(ticket, path.clone(), index, r)),
-                        );
-                    }
-                }
-            }
-            Zoom => {
-                if let Some(p) = &mut self.desktop.pdf {
-                    p.large = !p.large
-                }
-            }
-            Close => {
-                self.desktop.pdf_request += 1;
-                self.desktop.pdf = None;
-                return focus_editor();
             }
             _ => return self.grid_action(a),
         }
@@ -225,10 +126,12 @@ impl App {
         if self.workspace.companion.is_some() || t.rich.is_some() || t.language == "md" {
             return None;
         }
-        let html = matches!(extension(t).as_str(), "htm" | "html");
-        if !html && !matches!(extension(t).as_str(), "csv" | "tsv") {
-            return None;
-        }
+        use nsx_application::FileKind;
+        let html = match kind(t) {
+            FileKind::Html => true,
+            FileKind::Csv | FileKind::Tsv => false,
+            _ => return None,
+        };
         let active = grid(t).is_some()
             || matches!(t.extra_view,View::Html(rev,_) if rev==t.history.revision);
         let mut bar = row![
@@ -394,69 +297,5 @@ impl App {
                 .height(Fill)
                 .into(),
         )
-    }
-
-    pub(crate) fn open_pdf(&mut self, path: PathBuf) -> Task<Msg> {
-        self.desktop.pdf_request += 1;
-        let ticket = self.desktop.pdf_request;
-        let service = self.services.clone();
-        let file = path.clone();
-        effects::work(
-            move || RenderedPage::render(service.open_pdf(&file)?, 0),
-            move |r| msg(Action::PdfReady(ticket, path.clone(), 0, r)),
-        )
-    }
-    pub(crate) fn pdf_key(&mut self, key: keyboard::Key) -> Task<Msg> {
-        use keyboard::{Key, key::Named};
-        match key {
-            Key::Named(Named::Escape) => self.format_action(Action::Close),
-            Key::Named(Named::ArrowLeft | Named::PageUp) => self.format_action(Action::PdfStep(-1)),
-            Key::Named(Named::ArrowRight | Named::PageDown) => {
-                self.format_action(Action::PdfStep(1))
-            }
-            _ => Task::none(),
-        }
-    }
-    pub(crate) fn pdf_view<'a>(&self, p: Palette, pdf: &'a Pdf) -> El<'a> {
-        let name = pdf.path.file_name().unwrap_or_default().to_string_lossy();
-        let title = mouse_area(
-            container(label(name, 14, p.ink))
-                .clip(true)
-                .height(30)
-                .width(Fill),
-        )
-        .on_press(Msg::Win(Win::Drag));
-        let controls = row![
-            title,
-            pill(p, "Previous", msg(Action::PdfStep(-1)), false),
-            label(format!("{} / {}", pdf.index + 1, pdf.count), 13, p.ink),
-            pill(p, "Next", msg(Action::PdfStep(1)), false),
-            pill(
-                p,
-                if pdf.large { "Fit page" } else { "Zoom in" },
-                msg(Action::Zoom),
-                false
-            ),
-            primary(p, "Close", msg(Action::Close))
-        ]
-        .spacing(8)
-        .padding(10)
-        .align_y(Center);
-        let page = image(pdf.image.clone());
-        let picture: El = if pdf.large {
-            scrollable(page)
-                .direction(scrollable::Direction::Both {
-                    vertical: Default::default(),
-                    horizontal: Default::default(),
-                })
-                .height(Fill)
-                .width(Fill)
-                .into()
-        } else {
-            page.width(Fill).height(Fill).into()
-        };
-        container(column![controls, picture].height(Fill))
-            .style(move |_| surface(p.bg, 0.))
-            .into()
     }
 }

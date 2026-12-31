@@ -2303,7 +2303,7 @@ index 819b93f..07042dc 100644
 +    }
 +}
 diff --git a/examples/notestackx/installer.toml b/examples/notestackx/installer.toml
-index 7b8c813..4858a5b 100644
+index 7b8c813..a2d0e86 100644
 --- a/examples/notestackx/installer.toml
 +++ b/examples/notestackx/installer.toml
 @@ -1,6 +1,7 @@
@@ -2315,7 +2315,15 @@ index 7b8c813..4858a5b 100644
  id = "com.avaxerrr.notestackx"
  name = "NoteStackX"
  publisher = "Avaxerrr"
-@@ -26,6 +27,27 @@ icons = {
+@@ -20,12 +21,36 @@ extensions = ["txt", "md", "nsx", "nsxd"]
+ default_icon = 2
+ icons = {
+     md = 3, markdown = 3, nsx = 4, nsxd = 4,
+-    rs = 5, py = 5, js = 5, ts = 5, jsx = 5, tsx = 5, html = 5, css = 5,
++    rs = 5, py = 5, js = 5, ts = 5, jsx = 5, tsx = 5, css = 5,
+     c = 5, cpp = 5, h = 5, cs = 5, java = 5, go = 5, rb = 5, php = 5,
+     sql = 5, sh = 5, ps1 = 5, lua = 5,
++    pdf = 7, docx = 8, xlsx = 9, csv = 10, tsv = 11, rtf = 12, odt = 13, html = 14, htm = 14,
      json = 6, toml = 6, yaml = 6, yml = 6, xml = 6, ini = 6, cfg = 6, conf = 6, env = 6,
  }
 
@@ -2323,6 +2331,8 @@ index 7b8c813..4858a5b 100644
 +class_labels = {
 +    default = "Text Document", 3 = "Markdown Document", 4 = "NoteStackX Document",
 +    5 = "Source Code File", 6 = "Configuration File",
++    7 = "PDF Document", 8 = "Word Document", 9 = "Excel Workbook", 10 = "CSV File",
++    11 = "TSV File", 12 = "Rich Text Document", 13 = "OpenDocument Text", 14 = "HTML Document",
 +}
 +# Separate Windows types can share the same icon resource.
 +type_names = {
@@ -2343,7 +2353,7 @@ index 7b8c813..4858a5b 100644
  [[associations.groups]]
  name = "Configuration and data"
  extensions = ["json", "toml", "yaml", "yml", "xml", "ini", "cfg", "conf", "env"]
-@@ -36,7 +58,11 @@ extensions = ["rs", "py", "js", "ts", "jsx", "tsx", "html", "css", "c", "cpp", "
+@@ -36,7 +61,11 @@ extensions = ["rs", "py", "js", "ts", "jsx", "tsx", "html", "css", "c", "cpp", "
 
  [[associations.groups]]
  name = "Other text files"
@@ -2357,10 +2367,10 @@ index 7b8c813..4858a5b 100644
  [appearance]
  accent = "#b9a8ff"
 diff --git a/test-package.ps1 b/test-package.ps1
-index 50ea198..3f3756b 100644
+index 50ea198..aec648a 100644
 --- a/test-package.ps1
 +++ b/test-package.ps1
-@@ -22,6 +22,18 @@ if ($folder -ne (Join-Path $box 'LocalAppData/Programs/NoteStackX')) {throw 'Une
+@@ -22,12 +22,28 @@ if ($folder -ne (Join-Path $box 'LocalAppData/Programs/NoteStackX')) {throw 'Une
  $receipt = Get-Content -LiteralPath (Join-Path $folder '.setup/receipt.json') -Raw | ConvertFrom-Json
  $types = $receipt.index.config.associations
  if ($types.default_icon -ne 2) {throw 'Unexpected text icon'}
@@ -2376,10 +2386,21 @@ index 50ea198..3f3756b 100644
 +}
 +if ($types.type_names.csv -cne 'CSV File' -or $types.type_names.pdf -cne 'PDF Document' -or
 +    $types.type_names.py -cne 'Python Script') {throw 'Unexpected Explorer descriptions'}
++$documents = @{pdf=7;docx=8;xlsx=9;csv=10;tsv=11;rtf=12;odt=13;html=14;htm=14}
++foreach ($ext in $documents.Keys) {
++    if ($types.icons.$ext -ne $documents[$ext]) {throw "Wrong document icon for .$ext"}
++}
  $icons = @{ 'Programming and scripting' = 5; 'Configuration and data' = 6 }
  foreach ($name in $icons.Keys) {
      $group = $types.groups | Where-Object name -eq $name
-@@ -62,4 +74,19 @@ foreach ($link in 'Programs/NoteStackX.lnk','Desktop/NoteStackX.lnk') {
+     if (!$group.extensions) {throw "Missing group $name"}
+     foreach ($extension in $group.extensions) {
+-        if ($types.icons.$extension -ne $icons[$name]) {throw "Wrong icon for .$extension"}
++        if (!$documents.ContainsKey($extension) -and $types.icons.$extension -ne $icons[$name]) {throw "Wrong icon for .$extension"}
+     }
+ }
+ foreach ($file in (Get-ChildItem -LiteralPath $Payload -File -Recurse)) {
+@@ -62,4 +78,19 @@ foreach ($link in 'Programs/NoteStackX.lnk','Desktop/NoteStackX.lnk') {
      if (Test-Path -LiteralPath (Join-Path $box $link)) {throw 'Shortcut left behind'}
  }
  $null = Invoke-SetupCheck @('uninstall')

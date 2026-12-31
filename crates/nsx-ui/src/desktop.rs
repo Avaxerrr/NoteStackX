@@ -11,8 +11,6 @@ pub(super) use print::Preview;
 
 #[derive(Default)]
 pub(super) struct State {
-    pub pdf: Option<crate::formats::Pdf>,
-    pub pdf_request: u64,
     launches: launches::Launches,
     pub dictionary: bool,
     pub collapsed: std::collections::BTreeSet<Group>,

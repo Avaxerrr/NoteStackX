@@ -20,6 +20,14 @@ fn main() -> std::io::Result<()> {
         (4, "Note"),
         (5, "Code"),
         (6, "Config"),
+        (7, "Pdf"),
+        (8, "Word"),
+        (9, "Workbook"),
+        (10, "Csv"),
+        (11, "Tsv"),
+        (12, "RichText"),
+        (13, "OpenDocument"),
+        (14, "Web"),
     ] {
         let file = out.join(format!("{name}.ico"));
         fs::write(&file, icon(id))?;

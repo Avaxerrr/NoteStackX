@@ -1,25 +1,29 @@
-NoteStackX 0.1.3
+# NoteStackX 0.1.4
 
-Explorer shows file types such as Text Document, Markdown Document and CSV File when NoteStackX is the default. Setup keeps your selected file types. Portable users can register the updated copy again under Explorer · Open with. If an old label remains, reselect NoteStackX for that extension in Windows Default apps.
+## Highlights
 
-Also available since 0.1.2
+- Scroll through PDFs in their own windows.
+- Identify nine file types by their new Explorer icons.
+- Switch tabs while HTML previews load.
 
-Fresh Windows installs offer Just me or All users. Upgrades keep your existing scope. To change it, save your work, close the app and uninstall before running setup again.
+## Full release notes
 
-Open CSV and TSV files in Table view. Import DOCX, RTF and ODT as editable copies and export basic formatting to a new Word file. XLSX imports stored values from the first visible sheet. Review imported copies for missing formatting and keep your originals.
+### PDF reader
 
-Read PDFs on Windows and preview HTML as offline text. See the user guide for limits.
+Each PDF opens in its own read-only window on Windows. Closing it leaves your editor and drafts alone. Scroll across page breaks, zoom with Ctrl+wheel, or choose **Fit width** or **Fit page**. Enter a page number and press Enter to jump. Press Ctrl+P to print.
 
-Table edits now update one field at a time. Larger tables show eight columns per page and sort and filter in the background. PDFs reuse the last page when you go back. Rich notes load picture thumbnails near the visible text.
+### File icons
 
-Upgrading from v0.1.0? Open Release history and download the current version manually once. The previous updater looks for the old filenames.
+Windows setup adds distinct icons for PDF, DOCX, XLSX, CSV, TSV, RTF and ODT. HTML and HTM share a globe icon. Explorer shows these icons when NoteStackX is the default for the file type.
 
-Installed users can run NoteStackX-Installer.exe and choose Upgrade. Your existing recovery profile stays in place.
+### HTML previews
 
-Portable users can run NoteStackX-Portable.exe from a writable folder, or extract NoteStackX-Portable.zip for offline guides too. Both use the same lightweight software renderer.
+An HTML preview can finish in its original tab while you work in another. Older results are ignored if you edit the source.
 
-Portable now saves drafts, preferences, personal words and history in NoteStackX-data beside the app. Close NoteStackX before moving the folder. Saved documents stay where you put them.
+### Updating
 
-Existing marker-based portable profiles still work. If your old standalone copy used the Windows profile, save your open drafts first. See the portable guide for instructions on copying a profile. Windows account encryption limits recovery to the original account and keys.
+- **Installed** — Run NoteStackX-Installer.exe and choose **Upgrade**. Your installation scope and selected file types are preserved.
+- **Portable** — Close the app and replace NoteStackX-Portable.exe in its existing folder. Keep the NoteStackX-data folder. The portable ZIP also includes offline guides.
+- **Coming from v0.1.0** — Download the matching edition manually once. The old updater looks for earlier filenames. Save your drafts before switching editions or moving a profile.
 
-These builds are unsigned. SHA256SUMS.txt lists checksums for all three downloads.
+These builds are unsigned. SHA256SUMS.txt lists the checksums for all three downloads.

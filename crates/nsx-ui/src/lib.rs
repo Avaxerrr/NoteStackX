@@ -15,6 +15,8 @@ mod insert_picture;
 mod markdown_style;
 mod menus;
 mod panels;
+mod reader;
+pub use reader::run_reader;
 mod rich;
 mod search;
 mod spelling;
@@ -59,15 +61,7 @@ pub fn run(services: Arc<dyn Services>, paths: Vec<PathBuf>, private: bool) {
         App::update,
         App::view,
     )
-    .title(|a: &App| {
-        format!(
-            "{} — NoteStackX",
-            a.desktop
-                .pdf
-                .as_ref()
-                .map_or_else(|| a.tab().title(), formats::Pdf::title)
-        )
-    })
+    .title(|a: &App| format!("{} — NoteStackX", a.tab().title()))
     .theme(|a: &App| {
         // Leave the native window in automatic mode so Windows continues
         // to deliver theme changes while the app follows the system.
@@ -92,11 +86,15 @@ pub fn run(services: Arc<dyn Services>, paths: Vec<PathBuf>, private: bool) {
     })
     .run();
     if let Err(error) = result {
-        rfd::MessageDialog::new()
-            .set_title("NoteStackX")
-            .set_description(error.to_string())
-            .show();
+        show_error(&error.to_string());
     }
+}
+
+pub fn show_error(error: &str) {
+    rfd::MessageDialog::new()
+        .set_title("NoteStackX")
+        .set_description(error)
+        .show();
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +154,7 @@ enum Msg {
     PreviewReady(Id, u64, Result<Vec<iced::widget::markdown::Item>, String>),
     Open,
     Paths(Vec<PathBuf>),
+    ReaderLaunched(Result<(), String>),
     Loaded(PathBuf, Result<Loaded, String>, Option<(Id, u64)>),
     New(bool),
     Select(Id),

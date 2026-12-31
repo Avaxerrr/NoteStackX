@@ -5,13 +5,47 @@ use iced::{
     Center, Fill,
     widget::{button, column, container, progress_bar, row, text},
 };
-use nsx_application::updates::{Build, Download, Link, Release, VERSION};
+use nsx_application::updates::{Build, Download, Link, Notes, Release, VERSION};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+const BUNDLED: &str = include_str!("../../../docs/WHATS-NEW.md");
+static CURRENT: std::sync::LazyLock<Notes> = std::sync::LazyLock::new(|| Notes::parse(BUNDLED));
+
+#[test]
+fn bundled_notes_fit_the_current_release() {
+    assert_eq!(
+        BUNDLED.lines().next(),
+        Some(format!("# NoteStackX {VERSION}").as_str())
+    );
+    assert!(BUNDLED.lines().any(|line| line == "## Highlights"));
+    assert!(BUNDLED.lines().any(|line| line == "## Full release notes"));
+    assert!(!CURRENT.highlights.is_empty());
+    assert!(!BUNDLED.contains("Also available since"));
+    let bullets: Vec<_> = BUNDLED
+        .lines()
+        .skip_while(|line| *line != "## Highlights")
+        .skip(1)
+        .take_while(|line| !line.starts_with('#'))
+        .filter_map(|line| line.strip_prefix("- "))
+        .collect();
+    assert_eq!(
+        CURRENT.highlights, bullets,
+        "Keep every highlight short enough for the preview"
+    );
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum NotesPanel {
+    Current,
+    Available,
+}
 
 #[derive(Default)]
 pub(super) struct State {
     pub visible: bool,
     license_open: bool,
+    current_expanded: bool,
+    available_expanded: bool,
     phase: Phase,
     request: u64,
     error: Option<String>,
@@ -45,6 +79,7 @@ pub(super) enum Action {
     Checked(u64, Result<Option<Arc<Release>>, String>),
     Auto,
     License,
+    ToggleNotes(NotesPanel),
     Fetch,
     Fetched(u64, Result<Download, String>),
     Apply,
@@ -77,6 +112,7 @@ impl App {
             Check if state.can_check() => {
                 state.request = state.request.wrapping_add(1);
                 let request = state.request;
+                state.available_expanded = false;
                 state.phase = Phase::Checking;
                 state.error = None;
                 return effects::work(
@@ -104,6 +140,13 @@ impl App {
             Auto if !self.private => {
                 self.prefs.check_updates = !self.prefs.check_updates;
                 self.pending = true;
+            }
+            ToggleNotes(which) => {
+                let expanded = match which {
+                    NotesPanel::Current => &mut state.current_expanded,
+                    NotesPanel::Available => &mut state.available_expanded,
+                };
+                *expanded = !*expanded;
             }
             License => state.license_open = !state.license_open,
             Fetch if !self.private => {
@@ -234,9 +277,13 @@ impl App {
                     16,
                     p.good,
                 ));
-                if !r.notes.trim().is_empty() {
-                    content = content.push(label(r.notes.clone(), 13, p.ink));
-                }
+                content = content.push(notes_card(
+                    p,
+                    &r.notes,
+                    r.notes_link(),
+                    NotesPanel::Available,
+                    state.available_expanded,
+                ));
                 if let Some(a) = &r.asset
                     && !self.private
                     && cfg!(all(windows, target_arch = "x86_64"))
@@ -313,16 +360,13 @@ impl App {
             .push(project("Release history", Link::Releases))
             .push(line(p))
             .push(section(p, "What’s new"))
-            .push(
-                container(label(
-                    include_str!("../../../docs/WHATS-NEW.md").trim(),
-                    13,
-                    p.ink,
-                ))
-                .width(Fill)
-                .padding(11)
-                .style(move |_| card(p)),
-            )
+            .push(notes_card(
+                p,
+                &CURRENT,
+                Link::current_notes(),
+                NotesPanel::Current,
+                state.current_expanded,
+            ))
             .push(project("GitHub repository", Link::Project))
             .push(project("Report an issue", Link::Issues))
             .push(line(p))
@@ -341,4 +385,76 @@ impl App {
         }
         sidebar(self, p, "sync", "About & updates", content.into())
     }
+}
+
+fn notes_card(
+    p: Palette,
+    notes: &Notes,
+    link: Link,
+    which: NotesPanel,
+    expanded: bool,
+) -> El<'static> {
+    const PREVIEW: usize = 3;
+    let mut lines = column![].spacing(7);
+    if matches!(which, NotesPanel::Current) {
+        lines = lines.push(
+            text(format!("Version {VERSION}"))
+                .font(strong())
+                .size(14)
+                .color(p.ink),
+        );
+    }
+    let count = if expanded {
+        notes.highlights.len()
+    } else {
+        PREVIEW
+    };
+    for item in notes.highlights.iter().take(count) {
+        lines = lines.push(row![label("•", 13, p.accent), label(item, 13, p.ink)].spacing(7));
+    }
+    if notes.highlights.len() > PREVIEW {
+        lines = lines.push(pill(
+            p,
+            if expanded { "Show less" } else { "Show more" },
+            msg(Action::ToggleNotes(which)),
+            false,
+        ));
+    }
+    if matches!(which, NotesPanel::Available)
+        && let Some(notice) = &notes.notice
+    {
+        lines = lines.push(
+            container(
+                column![
+                    text("Before updating")
+                        .font(strong())
+                        .size(13)
+                        .color(p.accent),
+                    label(notice, 13, p.ink)
+                ]
+                .spacing(4),
+            )
+            .padding(8)
+            .width(Fill)
+            .style(move |_| surface(p.tint, 6.)),
+        );
+    }
+    lines = lines.push(
+        button(
+            row![
+                icon("link", p.accent, 14.),
+                label("Full release notes", 13, p.accent)
+            ]
+            .spacing(6)
+            .align_y(Center),
+        )
+        .padding([3, 0])
+        .style(move |_, s| base(p, s, false))
+        .on_press(msg(Action::Open(link))),
+    );
+    container(lines)
+        .width(Fill)
+        .padding(11)
+        .style(move |_| card(p))
+        .into()
 }

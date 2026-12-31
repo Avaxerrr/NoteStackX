@@ -210,6 +210,34 @@ fn about_panel_returns_to_settings_and_checks_are_opt_in() {
 }
 
 #[test]
+fn available_notes_expand_and_collapse_without_losing_the_offer() {
+    use crate::updates::{Action as U, NotesPanel};
+    use nsx_application::updates::{Build, latest};
+    let mut app = boot(None, false);
+    let mut window = Window::new(&app);
+    let feed = serde_json::json!([{
+        "tag_name":"v99.0.0","published_at":"2026-01-01","draft":false,"prerelease":false,
+        "body":"## Highlights\n- Open PDFs in separate windows.\n- Spot file types by their icons.\n- Load previews in the background.\n- Jump directly to a page.\n- Print a page range.\n## Before updating\nSave your work before restarting.\n## Full release notes\nMore details.",
+        "assets":[{"id":17,"name":"NoteStackX.exe","state":"uploaded","size":21000000,"digest":format!("sha256:{}","a".repeat(64))}]
+    }]);
+    let release = latest(feed.to_string().as_bytes(), Build::Standard)
+        .unwrap()
+        .map(Arc::new);
+    for action in [U::Show, U::Check, U::Checked(1, Ok(release))] {
+        send(&mut app, Msg::Updates(action));
+    }
+    let compact = window.paint(&app);
+    let toggle = || Msg::Updates(U::ToggleNotes(NotesPanel::Available));
+    send(&mut app, toggle());
+    let expanded = window.paint(&app);
+    assert!(compact.data() != expanded.data());
+    send(&mut app, toggle());
+    assert!(compact.data() == window.paint(&app).data());
+    send(&mut app, Msg::Updates(U::Fetch));
+    assert!(app.updates.downloading());
+}
+
+#[test]
 fn updates_reject_stale_results_and_require_explicit_application() {
     use crate::updates::Action as U;
     use nsx_application::updates::{Build, Prepared, latest};

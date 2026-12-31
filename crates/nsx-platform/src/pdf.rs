@@ -33,6 +33,17 @@ impl Pdf {
     pub fn count(&self) -> u32 {
         self.count
     }
+    /// The print dialog selects the range first. Decode only one selected
+    /// page at a time, using its own aspect ratio even in mixed-size PDFs.
+    pub fn print(&self, owner: isize) -> Result<bool, String> {
+        crate::printing::print_rasters(owner, self.count as usize, &|index| {
+            let bytes = self.render(index as u32).ok()?;
+            let page = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+                .ok()?
+                .into_rgba8();
+            Some((page.dimensions(), page.into_raw()))
+        })
+    }
     pub fn render(&self, index: u32) -> Result<Vec<u8>, String> {
         if index >= self.count {
             return Err("Page out of range.".into());

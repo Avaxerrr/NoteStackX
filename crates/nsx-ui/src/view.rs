@@ -10,11 +10,6 @@ use iced::{
 impl App {
     pub fn view(&self) -> Element<'_, Msg> {
         let p = app_palette(self.prefs.dark, self.prefs.app_color, self.prefs.accent);
-        if let Some(pdf) = &self.desktop.pdf
-            && self.prompt.is_none()
-        {
-            return self.pdf_view(p, pdf);
-        }
         let mut layout = column![self.titlebar(p)].width(Fill).height(Fill);
         if let Some(preview) = &self.desktop.preview
             && self.prompt.is_none()

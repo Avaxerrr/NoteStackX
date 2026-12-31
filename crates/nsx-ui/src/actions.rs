@@ -1,3 +1,4 @@
+mod documents;
 use super::*;
 impl App {
     pub(super) fn can_go_back_to_settings(&self) -> bool {
@@ -88,16 +89,19 @@ impl App {
         if let Updates(action) = msg {
             return self.update_release(action);
         }
-        if let Formats(action @ formats::Action::PdfReady(..)) = msg {
+        if let ReaderLaunched(result) = msg {
+            if let Err(e) = result {
+                self.tell(e);
+            }
+            return Task::none();
+        }
+        if let Formats(action @ formats::Action::HtmlReady(..)) = msg {
             return self.format_action(action);
         }
         if let Desktop(action) = msg {
             return self.desktop_action(action);
         }
         if let Key(key, m) = msg {
-            if self.desktop.pdf.is_some() && self.prompt.is_none() {
-                return self.pdf_key(key);
-            }
             if self.desktop.preview.is_some() && self.prompt.is_none() {
                 return self.preview_key(key, m);
             }
@@ -187,7 +191,7 @@ impl App {
         match msg {
             Formats(action) => return self.format_action(action),
             Rich(a) => return self.rich_action(a),
-            Desktop(_) | Updates(_) => unreachable!(),
+            Desktop(_) | Updates(_) | ReaderLaunched(_) => unreachable!(),
             Tick => return self.tick(),
             Files(action) => return self.file_action(action),
             EditorTool(action) => return self.editor_tool(action),
@@ -267,58 +271,8 @@ impl App {
                 }
                 return Task::none();
             }
-            Open => return effects::open(),
-            Paths(paths) => {
-                return Task::batch(
-                    paths
-                        .into_iter()
-                        .map(|p| self.read(p, None))
-                        .collect::<Vec<_>>(),
-                );
-            }
-            Loaded(p, r, id) => return self.loaded(p, r, id),
-            Reload(id) => {
-                if self.saving == Some(id) {
-                    self.tell("Wait for the save to finish");
-                    return Task::none();
-                }
-                if self.tab().file.is_some() {
-                    self.prompt = Some(Prompt::Reload(id));
-                } else {
-                    self.tell("Save this document first");
-                }
-            }
-            SaveNsxd => return self.save(true, true),
-            Save(copy) => {
-                if let Some(Prompt::Close(id)) = self.prompt.as_ref() {
-                    if self.saving.is_some() {
-                        self.tell("Wait for the other save to finish");
-                        return Task::none();
-                    }
-                    let Some(index) = self.index(*id) else {
-                        self.prompt = None;
-                        return Task::none();
-                    };
-                    self.active = index;
-                    self.close_after = Some(*id);
-                    self.prompt = None;
-                } else if self.prompt.is_some() {
-                    return Task::none();
-                }
-                return self.save(copy, false);
-            }
-            Saved(id, rev, r) => {
-                let ok = matches!(r, Ok(Some(_)));
-                let task = self.saved(id, rev, r);
-                return Task::batch([task, self.picture_after_save(id, rev, ok)]);
-            }
-            Export => return self.export(false),
-            ExportWord => return self.export(true),
-            Exported(r) => match r {
-                Ok(true) => self.tell("Exported a copy"),
-                Ok(false) => {}
-                Err(e) => self.issue(e),
-            },
+            Open | Paths(_) | Loaded(..) | Reload(_) | SaveNsxd | Save(_) | Saved(..) | Export
+            | ExportWord | Exported(_) => return self.document_action(msg),
             StartDrag(_) | OverTab(_) | DragAt(_) | ReleaseTab | New(_) | Select(_)
             | NextTab(_) | Close(_) | Discard(_) | Pin | Shift(_) | Duplicate | Reopen
             | ReopenAt(_) => {

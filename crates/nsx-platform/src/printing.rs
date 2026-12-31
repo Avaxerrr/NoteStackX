@@ -38,7 +38,7 @@ fn range(d: &PRINTDLGW, count: u16) -> Result<std::ops::Range<usize>, String> {
 }
 
 pub fn print(pages: &[String]) -> Result<bool, String> {
-    with_printer(pages.len(), |dc, selection| {
+    with_printer(0, pages.len(), |dc, selection| {
         // SAFETY: with_printer lends the initialized DC until this callback returns.
         unsafe { spool(dc, &pages[selection], windows::core::PCWSTR::null()) }
     })
@@ -49,13 +49,23 @@ pub fn print_styled(
     size: (u32, u32),
     render: &dyn Fn(usize) -> Vec<u8>,
 ) -> Result<bool, String> {
-    with_printer(pages, |dc, selection| {
+    print_rasters(0, pages, &|index| Some((size, render(index))))
+}
+
+type Raster = ((u32, u32), Vec<u8>);
+pub(crate) fn print_rasters(
+    owner: isize,
+    pages: usize,
+    render: &dyn Fn(usize) -> Option<Raster>,
+) -> Result<bool, String> {
+    with_printer(owner, pages, |dc, selection| {
         // SAFETY: the DC is exclusively owned by this print dialog.
-        unsafe { spool_styled(dc, selection, size, render, windows::core::PCWSTR::null()) }
+        unsafe { spool_styled(dc, selection, render, windows::core::PCWSTR::null()) }
     })
 }
 
 fn with_printer(
+    owner: isize,
     pages: usize,
     run: impl FnOnce(HDC, std::ops::Range<usize>) -> Result<bool, String>,
 ) -> Result<bool, String> {
@@ -65,6 +75,9 @@ fn with_printer(
     }
     let mut d = Dialog(PRINTDLGW {
         lStructSize: size_of::<PRINTDLGW>() as u32,
+        // The reader defers closing until this dialog and its job complete.
+        // Zero preserves the unowned dialog used for editor print previews.
+        hwndOwner: windows::Win32::Foundation::HWND(owner as *mut _),
         Flags: PD_RETURNDC | PD_NOSELECTION | PD_USEDEVMODECOPIESANDCOLLATE | PD_HIDEPRINTTOFILE,
         nMinPage: 1,
         nMaxPage: count,
@@ -100,28 +113,9 @@ fn with_printer(
 unsafe fn spool_styled(
     dc: HDC,
     mut selection: std::ops::Range<usize>,
-    (w, h): (u32, u32),
-    render: &dyn Fn(usize) -> Vec<u8>,
+    render: &dyn Fn(usize) -> Option<Raster>,
     output: windows::core::PCWSTR,
 ) -> Result<bool, String> {
-    let bytes = w
-        .checked_mul(h)
-        .and_then(|n| n.checked_mul(4))
-        .filter(|&n| n > 0 && n <= 64 * 1024 * 1024)
-        .ok_or("Invalid page dimensions.")?;
-    let info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: w as i32,
-            biHeight: -(h as i32),
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            biSizeImage: bytes,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     unsafe {
         let (width, height) = (
             GetDeviceCaps(Some(dc), HORZRES),
@@ -134,10 +128,6 @@ unsafe fn spool_styled(
         if width <= 0 || height <= 0 || dpi_x <= 0 || dpi_y <= 0 {
             return Err("Invalid printer resolution.".into());
         }
-        let scale =
-            (width as f64 / dpi_x as f64 / w as f64).min(height as f64 / dpi_y as f64 / h as f64);
-        let dw = (scale * w as f64 * dpi_x as f64).round() as i32;
-        let dh = (scale * h as f64 * dpi_y as f64).round() as i32;
         let doc = DOCINFOW {
             cbSize: size_of::<DOCINFOW>() as i32,
             lpszDocName: w!("NoteStackX"),
@@ -148,7 +138,35 @@ unsafe fn spool_styled(
             return Err("Could not start the print job.".into());
         }
         let done = selection.all(|index| {
-            let mut page = render(index);
+            let Some(((w, h), mut page)) = render(index) else {
+                return false;
+            };
+            let Some(bytes) = w
+                .checked_mul(h)
+                .and_then(|n| n.checked_mul(4))
+                .filter(|&n| n > 0 && n <= 64 * 1024 * 1024)
+            else {
+                return false;
+            };
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w as i32,
+                    biHeight: -(h as i32),
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB.0,
+                    biSizeImage: bytes,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+
+            let scale = (width as f64 / dpi_x as f64 / w as f64)
+                .min(height as f64 / dpi_y as f64 / h as f64);
+            let dw = (scale * w as f64 * dpi_x as f64).round() as i32;
+            let dh = (scale * h as f64 * dpi_y as f64).round() as i32;
+
             if page.len() != bytes as usize || StartPage(dc) <= 0 {
                 return false;
             }
@@ -296,10 +314,10 @@ fn temporary_pdf(styled: bool) {
                 spool_styled(
                     dialog.0.hDC,
                     1..3,
-                    (256, 360),
                     &|page| {
                         calls.borrow_mut().push(page);
-                        [page as u8 * 80, 30, 190, 255].repeat(256 * 360)
+                        let size = if page == 1 { (256, 360) } else { (360, 256) };
+                        Some((size, [page as u8 * 80, 30, 190, 255].repeat(256 * 360)))
                     },
                     windows::core::PCWSTR(output.as_ptr())
                 )

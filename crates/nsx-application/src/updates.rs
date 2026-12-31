@@ -1,4 +1,6 @@
 //! Release selection is independent of network, filesystem and desktop state.
+mod notes;
+pub use notes::Notes;
 use semver::Version;
 use serde::Deserialize;
 
@@ -41,31 +43,50 @@ impl Build {
         }
     }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Link {
+    Notes { version: Version, prefixed: bool },
     Project,
     Releases,
     Issues,
     Developer,
 }
 impl Link {
-    pub fn url(self) -> &'static str {
+    pub fn current_notes() -> Self {
+        Self::Notes {
+            version: Version::parse(VERSION).expect("Cargo version"),
+            prefixed: true,
+        }
+    }
+    pub fn url(self) -> String {
+        let project = format!("https://github.com/{REPOSITORY}");
         match self {
-            Self::Project => "https://github.com/Avaxerrr/NoteStackX",
-            Self::Releases => "https://github.com/Avaxerrr/NoteStackX/releases",
-            Self::Issues => "https://github.com/Avaxerrr/NoteStackX/issues",
-            Self::Developer => "https://github.com/Avaxerrr",
+            Self::Notes { version, prefixed } => {
+                let prefix = if prefixed { "v" } else { "" };
+                format!("{project}/releases/tag/{prefix}{version}")
+            }
+            Self::Project => project,
+            Self::Releases => format!("{project}/releases"),
+            Self::Issues => format!("{project}/issues"),
+            Self::Developer => "https://github.com/Avaxerrr".into(),
         }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
     pub version: Version,
-    pub notes: String,
+    pub notes: Notes,
+    prefixed: bool,
     pub asset: Option<Asset>,
     pub build: Build,
 }
 impl Release {
+    pub fn notes_link(&self) -> Link {
+        Link::Notes {
+            version: self.version.clone(),
+            prefixed: self.prefixed,
+        }
+    }
     pub fn newer(&self) -> bool {
         self.version > Version::parse(VERSION).expect("Cargo version")
             && self.version.pre.is_empty()
@@ -131,16 +152,10 @@ pub fn latest(json: &[u8], build: Build) -> Result<Option<Release>, String> {
                 sha256: sha.to_ascii_lowercase(),
             })
         });
-    let notes = entry
-        .body
-        .unwrap_or_default()
-        .chars()
-        .filter(|c| *c == '\n' || !c.is_control())
-        .take(1400)
-        .collect();
     Ok(Some(Release {
         version,
-        notes,
+        notes: Notes::parse(entry.body.as_deref().unwrap_or_default()),
+        prefixed: entry.tag_name.starts_with('v'),
         asset,
         build,
     }))
@@ -153,6 +168,28 @@ mod tests {
     fn entry(tag: &str) -> serde_json::Value {
         json!({"tag_name":tag,"draft":false,"prerelease":false,"published_at":"2026-01-01",
             "body":"Update", "assets":[{"id":42,"name":"NoteStackX.exe","size":500,"state":"uploaded","digest":format!("sha256:{}", "a".repeat(64))}]})
+    }
+    #[test]
+    fn notes_links_use_exact_selected_tag_and_fixed_repository() {
+        for tag in ["v1.2.3", "1.2.3"] {
+            let mut e = entry(tag);
+            e["body"] =
+                json!("## Highlights\n- New reader\n## Full release notes\n- Additional details");
+            e["html_url"] = json!("https://example.org");
+            let r = latest(json!([e]).to_string().as_bytes(), Build::Standard)
+                .unwrap()
+                .unwrap();
+            assert_eq!(r.notes.highlights, ["New reader"]);
+            assert_eq!(
+                r.notes_link().url(),
+                format!("https://github.com/{REPOSITORY}/releases/tag/{tag}")
+            );
+        }
+        assert!(
+            Link::current_notes()
+                .url()
+                .ends_with(&format!("/tag/v{VERSION}"))
+        );
     }
     #[test]
     fn previous_update_preferences_still_load() {

@@ -12,7 +12,7 @@ Each Windows account keeps its own drafts, preferences, history and default apps
 2. Select **File types** to customize the list. Check a group to select all its extensions or click the group name to expand it and choose individual types. A dash means some types are selected. Choose **Apply** to return to setup.
 3. **Office imports and PDF reader** is optional. Select only the types you want to open in NoteStackX. Choose your defaults separately under **Windows Settings → Apps → Default apps** for each account. Personal setup can open Settings for you.
 
-When NoteStackX is your default, Explorer's **Type** column can show **Text Document** for `.txt`, **Markdown Document** for `.md` and `.markdown`, **CSV File** for `.csv`, **Python Script** for `.py`, and **NoteStackX Document** for `.nsx` and `.nsxd`. Icons still group similar formats. The app shown under **Opens with** remains NoteStackX.
+When NoteStackX is your default, Explorer's **Type** column can show **Text Document** for `.txt`, **Markdown Document** for `.md` and `.markdown`, **CSV File** for `.csv`, **Python Script** for `.py`, and **NoteStackX Document** for `.nsx` and `.nsxd`. The installer supplies distinct icons for PDF, DOCX, XLSX, CSV, TSV, RTF and ODT. HTML and HTM share a globe. The portable registration covers TXT, MD, NSX and NSXD. The app shown under **Opens with** remains NoteStackX.
 
 Run **Upgrade** to update an installed copy, or register the updated portable copy again under **Explorer · Open with**. Windows keeps your default app choices. If an older association still shows a shared label or icon, reselect NoteStackX for that extension in **Settings → Apps → Default apps**.
 
@@ -41,6 +41,8 @@ For a standalone copy, save important drafts separately, close all editor window
 
 Open **View → About & updates** or choose **About & updates** at the bottom of Settings. Check the installed version and build, read [what’s new](WHATS-NEW.md), or open the GitHub repository, release history, developer profile or issue tracker in your browser.
 
+**What’s new** shows highlights for your installed version, even offline. **Updates** shows highlights for a newer stable release when one is available. Choose **Show more** for additional highlights or **Full release notes** to open that version on GitHub. Check for any **Before updating** instructions before downloading.
+
 **Installed edition.** Check for updates and download the matching setup package. Choose **Open setup**, close the editor normally to finish saving drafts, then choose **Upgrade** in the setup window. If the setup download is missing, use Release history. Avoid copying a portable executable over an installation.
 
 **Portable edition**
@@ -56,7 +58,7 @@ Select **MIT License** at the bottom of **About & updates** to read the [project
 
 ## Tables, Office files and PDF
 
-Use **File → Open** or drop a file into the editor. These features are available in 0.1.2.
+Use **File → Open** or drop a file into the editor. Editable files open in the editor. Each PDF opens in a separate reader window on Windows.
 
 | File | How to use it |
 | --- | --- |
@@ -65,7 +67,13 @@ Use **File → Open** or drop a file into the editor. These features are availab
 | RTF and ODT | Import an editable copy. RTF understands Unicode and Windows-1252 with basic emphasis and alignment. ODT imports paragraph text, headings, spaces, line breaks and tabs. |
 | XLSX | Open the first visible worksheet as a TSV draft. Values use their stored representation. Dates may appear as numbers. Formulas are never run and cells without a cached result show [uncalculated]. Save the copy as TSV. |
 | HTML and HTM | Choose **Text preview** to read the page offline without running scripts or fetching resources. Return to **Source** to edit. |
-| PDF | On Windows, use **Previous**, **Next**, **Zoom in** and **Fit page**. Arrow keys and Page Up/Down also navigate. Close with Esc. The viewer keeps a read-only copy in memory. Reopen the PDF to see changes made elsewhere. Use **Print preview → Print → Microsoft Print to PDF** to create a PDF from an editable note. |
+| PDF | Scroll through pages with the wheel, touchpad or scroll bar. Enter a page number and press Enter to jump. Use **Fit width**, **Fit page**, **−**, **+** or Ctrl+wheel to zoom. Choose **Print** or Ctrl+P for the Windows print dialog. |
+
+**Reading PDFs on Windows**
+
+Opening a PDF by itself leaves editor drafts and recovery untouched. If the editor is already open, you can continue editing alongside the reader. **Close**, Esc and Ctrl+W close only that reader. Use Page Up and Page Down to navigate, Home and End to reach the beginning and end, and Ctrl+0 to fit the width.
+
+The reader uses a read-only snapshot. Reopen the PDF to see external changes. The reader prints rendered page images. To create a PDF from an editable note, use **Print preview → Print → Microsoft Print to PDF**.
 
 **Keep the original Office file.** Save a converted rich copy as .nsx. Conversion can omit styles, links, comments, revision history, pictures, other sheets and page layout. Word export uses the current text and supported rich styles. Review the result before sharing. Legacy .doc and .xls files and encrypted Office files are unsupported.
 
@@ -231,4 +239,3 @@ Press **F7** or click the spelling indicator in the status bar to see the full s
 | Ctrl+, | Show or hide Settings |
 | F7 / F11 | Spellcheck / focus mode |
 | Esc | Dismiss a menu, prompt or panel, or leave focus mode |
-

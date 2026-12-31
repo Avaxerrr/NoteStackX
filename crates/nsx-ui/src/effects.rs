@@ -1,10 +1,10 @@
 use super::*;
 use rfd::FileDialog;
 use std::path::Path;
-pub fn work<T: Send + 'static>(
+pub fn work<T: Send + 'static, M: Send + 'static>(
     job: impl FnOnce() -> Result<T, String> + Send + 'static,
-    done: impl Fn(Result<T, String>) -> Msg + Send + 'static,
-) -> Task<Msg> {
+    done: impl Fn(Result<T, String>) -> M + Send + 'static,
+) -> Task<M> {
     Task::perform(
         async move {
             tokio::task::spawn_blocking(job)
@@ -16,24 +16,22 @@ pub fn work<T: Send + 'static>(
     )
 }
 
-fn picker() -> FileDialog {
-    FileDialog::new()
-        .add_filter("All files", &["*"])
-        .add_filter("Text", &["txt", "log"])
-        .add_filter("Delimited text", &["csv", "tsv"])
-        .add_filter("HTML source", &["html", "htm"])
-        .add_filter("Markdown", &["md", "markdown"])
-        .add_filter("NoteStackX document", &["nsx", "nsxd"])
+fn picker(open: bool) -> FileDialog {
+    use nsx_application::file_types::{EDITABLE, OPEN_ONLY};
+    let mut dialog = FileDialog::new().add_filter("All files", &["*"]);
+    for filter in EDITABLE.iter().chain(OPEN_ONLY.iter().filter(|_| open)) {
+        let extensions = filter
+            .formats
+            .iter()
+            .map(|&(ext, _)| ext)
+            .collect::<Vec<_>>();
+        dialog = dialog.add_filter(filter.label, &extensions);
+    }
+    dialog
 }
 pub fn open() -> Task<Msg> {
     work(
-        || {
-            Ok(picker()
-                .add_filter("Import documents", &["docx", "rtf", "odt", "xlsx"])
-                .add_filter("PDF reader", &["pdf"])
-                .pick_files()
-                .unwrap_or_default())
-        },
+        || Ok(picker(true).pick_files().unwrap_or_default()),
         |res| Msg::Paths(res.unwrap_or_default()),
     )
 }
@@ -91,11 +89,9 @@ impl App {
             return self.update(Msg::Select(t.id));
         }
         let path = std::path::absolute(&path).unwrap_or(path);
-        if path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
-        {
-            return self.open_pdf(path);
+        if nsx_application::FileKind::detect(&path) == nsx_application::FileKind::Pdf {
+            let service = self.services.clone();
+            return work(move || service.launch_reader(&path), Msg::ReaderLaunched);
         }
         let service = self.services.clone();
         let file = path.clone();
@@ -231,7 +227,7 @@ impl App {
                     _ => match (if native {
                         FileDialog::new().add_filter("NoteStackX document", &["nsx"])
                     } else {
-                        picker()
+                        picker(false)
                     })
                     .set_file_name(name)
                     .save_file()

@@ -12,7 +12,7 @@ use std::{
     },
 };
 
-use nsx_application::{FileInfo, Loaded, Services, Spelling};
+use nsx_application::{FileInfo, FileKind, Loaded, Services, Spelling};
 use nsx_formats::{encode_nsxd, export_html, is_notestack_document, language_for};
 use nsx_infrastructure::{self as storage, Encoding, Ending, SessionLock, Stamp};
 
@@ -50,6 +50,9 @@ impl nsx_application::PdfDocument for WindowsPdf {
     fn render(&self, index: u32) -> Result<Vec<u8>, String> {
         self.0.render(index)
     }
+    fn print(&self, owner: isize) -> Result<bool, String> {
+        self.0.print(owner)
+    }
 }
 
 impl Services for Backend {
@@ -66,6 +69,14 @@ impl Services for Backend {
     }
     fn html_preview(&self, source: &str) -> Result<String, String> {
         nsx_formats::html_preview(source)
+    }
+    fn launch_reader(&self, path: &Path) -> Result<(), String> {
+        // The reader bypasses session acquisition. Use a literal path even for
+        // filenames that start with a switch, and never invoke the shell.
+        std::env::current_exe()
+            .and_then(|exe| std::process::Command::new(exe).arg("--").arg(path).spawn())
+            .map(|_| ())
+            .map_err(|e| format!("Could not launch the PDF reader. {e}"))
     }
     #[cfg(windows)]
     fn open_pdf(&self, path: &Path) -> Result<Arc<dyn nsx_application::PdfDocument>, String> {
@@ -365,11 +376,7 @@ fn source_ending(source: &str) -> Ending {
     }
 }
 fn allow_text_destination(path: &Path) -> Result<(), String> {
-    if nsx_application::ImportKind::detect(path).is_some()
-        || ["pdf", "doc", "xls", "docm", "xlsm", "pptx"]
-            .iter()
-            .any(|ext| has_extension(path, ext))
-    {
+    if !FileKind::detect(path).permits_text_save() {
         return Err("This format cannot be used as a text file. Save a .nsx or .txt copy, or export to a new Word document.".into());
     }
     Ok(())
@@ -412,6 +419,12 @@ fn launch(paths: &[PathBuf]) -> Result<Option<SessionLock>, String> {
     }
 }
 
+fn split_launch(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    paths
+        .into_iter()
+        .partition(|p| FileKind::detect(p) == FileKind::Pdf)
+}
+
 fn main() {
     let (private, paths) = arguments(std::env::args_os().skip(1));
     // The next launch may restore this session from a different working directory.
@@ -419,6 +432,23 @@ fn main() {
         .into_iter()
         .map(|path| std::path::absolute(&path).unwrap_or(path))
         .collect::<Vec<_>>();
+    // Route before acquiring or forwarding the editor's recovery lock. A
+    // PDF-only launch must never restore, create, or persist an editor tab.
+    let (mut readers, paths) = split_launch(paths);
+    let standalone = if paths.is_empty() {
+        readers.pop()
+    } else {
+        None
+    };
+    for path in readers {
+        if let Err(error) = Backend::default().launch_reader(&path) {
+            nsx_ui::show_error(&error);
+        }
+    }
+    if let Some(path) = standalone {
+        nsx_ui::run_reader(Arc::new(Backend::default()), path);
+        return;
+    }
     let session = if private {
         None
     } else {
@@ -445,6 +475,28 @@ fn main() {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn split_mixed_launch_preserves_all_paths_in_order() {
+        let (readers, tabs) = split_launch(
+            [
+                "a.PDF",
+                "draft.txt",
+                "b.pdf",
+                "invoice.docx",
+                "other.pdf.md",
+            ]
+            .map(PathBuf::from)
+            .into(),
+        );
+        assert_eq!(readers, ["a.PDF", "b.pdf"].map(PathBuf::from));
+        assert_eq!(
+            tabs,
+            ["draft.txt", "invoice.docx", "other.pdf.md"].map(PathBuf::from)
+        );
+        assert!(split_launch(vec!["one.pdf".into()]).1.is_empty());
+        assert_eq!(split_launch(vec![]), (vec![], vec![]));
+    }
 
     #[test]
     fn office_exports_never_replace_an_original_or_fall_back_to_text() {

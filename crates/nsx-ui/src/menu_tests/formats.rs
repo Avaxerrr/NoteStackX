@@ -127,53 +127,36 @@ fn html_preview_is_revision_scoped_and_reversible() {
     }
 }
 #[test]
-fn pdf_navigation_never_replaces_a_draft_or_reopens_after_close() {
+fn reader_launch_does_not_replace_editor_state() {
     let mut app = boot(None, true);
     paste(&mut app, "draft");
-    #[derive(Debug)]
-    struct TestPdf;
-    impl nsx_application::PdfDocument for TestPdf {
-        fn count(&self) -> u32 {
-            3
-        }
-        fn render(&self, index: u32) -> Result<Vec<u8>, String> {
-            assert_ne!(index, 0, "should reuse the previous page");
-            Ok(tiny_skia::Pixmap::new(10, 10)
-                .unwrap()
-                .encode_png()
-                .unwrap())
-        }
-    }
-    let document = Arc::new(TestPdf);
-    let weak = Arc::downgrade(&document);
-    send(
-        &mut app,
-        Msg::Formats(Action::PdfReady(
-            0,
-            "sample.pdf".into(),
-            0,
-            Ok(crate::formats::RenderedPage {
-                document,
-                image: iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]),
-            }),
-        )),
-    );
-    Window::new(&app).paint(&app);
+    let id = app.tab().id;
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let next = workloads::completion(&rt, app.update(Msg::Formats(Action::PdfStep(1))));
-    send(&mut app, next);
-    for (step, title) in [(-1, "sample.pdf (1/3)"), (1, "sample.pdf (2/3)")] {
-        send(&mut app, Msg::Formats(Action::PdfStep(step)));
-        assert_eq!(app.desktop.pdf.as_ref().unwrap().title(), title);
-    }
-    let late = workloads::completion(&rt, app.update(Msg::Formats(Action::PdfStep(1))));
-    send(&mut app, Msg::Formats(Action::Close));
-    send(&mut app, late);
-    assert!(app.desktop.pdf.is_none());
-    assert!(weak.upgrade().is_none());
+    let task = app.update(Msg::Paths(vec!["document.PDF".into()]));
+    let msg = workloads::completion(&rt, task);
+    assert!(matches!(msg, Msg::ReaderLaunched(_)));
+    send(&mut app, Msg::ReaderLaunched(Ok(())));
+    assert_eq!(app.tabs.len(), 1);
+    assert_eq!(app.tab().id, id);
     assert_eq!(app.tab().source(), "draft");
+}
+
+#[test]
+fn preview_completion_goes_to_its_own_tab_after_switching() {
+    let mut app = opened("test.html", "<b>Title</b>");
+    let (id, rev) = (app.tab().id, app.tab().history.revision);
+    send(&mut app, Msg::Formats(Action::Html));
+    send(&mut app, Msg::New(false));
+    send(
+        &mut app,
+        Msg::Formats(Action::HtmlReady(id, rev, Ok("Title".into()))),
+    );
+    assert!(matches!(app.tab().extra_view, View::Source));
+    assert!(
+        matches!(app.tabs[app.index(id).unwrap()].extra_view, View::Html(_,ref body) if body=="Title")
+    );
 }
 
 #[test]

@@ -12,24 +12,8 @@ pub mod printing;
 pub mod rich;
 pub mod updates;
 pub type RichData = std::sync::Arc<rich::Rich>;
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ImportKind {
-    Docx,
-    Odt,
-    Rtf,
-    Xlsx,
-}
-impl ImportKind {
-    pub fn detect(path: &Path) -> Option<Self> {
-        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-            "docx" => Some(Self::Docx),
-            "odt" => Some(Self::Odt),
-            "rtf" => Some(Self::Rtf),
-            "xlsx" => Some(Self::Xlsx),
-            _ => None,
-        }
-    }
-}
+pub mod file_types;
+pub use file_types::{FileKind, ImportKind};
 mod json;
 pub mod table;
 pub use json::pretty_json;
@@ -58,6 +42,9 @@ pub struct Spelling {
 pub trait PdfDocument: Send + Sync + std::fmt::Debug {
     fn count(&self) -> u32;
     fn render(&self, page: u32) -> Result<Vec<u8>, String>;
+    fn print(&self, _owner: isize) -> Result<bool, String> {
+        Err("PDF printing is unavailable.".into())
+    }
 }
 
 /// Outgoing ports. Implementations are selected in the executable.
@@ -130,6 +117,10 @@ pub trait Services: Send + Sync + 'static {
     }
     fn html_preview(&self, _source: &str) -> Result<String, String> {
         Err("HTML preview unavailable.".into())
+    }
+    /// Launch a standalone reader without acquiring the editor profile.
+    fn launch_reader(&self, _path: &Path) -> Result<(), String> {
+        Err("This build does not support the PDF reader.".into())
     }
     fn open_pdf(&self, _path: &Path) -> Result<std::sync::Arc<dyn PdfDocument>, String> {
         Err("PDF reading requires Windows.".into())
