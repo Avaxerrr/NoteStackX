@@ -1,24 +1,19 @@
-# NoteStackX 0.1.4
+# NoteStackX 0.1.5
 
 ## Highlights
 
-- Scroll through PDFs in their own windows.
-- Identify nine file types by their new Explorer icons.
-- Switch tabs while HTML previews load.
+- Open NoteStackX faster on Windows, even with several tabs.
+- See more tabs beside the logo in the title bar.
 
 ## Full release notes
 
-### PDF reader
+### Faster startup
 
-Each PDF opens in its own read-only window on Windows. Closing it leaves your editor and drafts alone. Scroll across page breaks, zoom with Ctrl+wheel, or choose **Fit width** or **Fit page**. Enter a page number and press Enter to jump. Press Ctrl+P to print.
+The editor and PDF reader now load fonts while the window opens. When you restore a session, NoteStackX waits to lay out text in hidden tabs until you need it. The app still starts on demand and closes when you exit.
 
-### File icons
+### More room for tabs
 
-Windows setup adds distinct icons for PDF, DOCX, XLSX, CSV, TSV, RTF and ODT. HTML and HTM share a globe icon. Explorer shows these icons when NoteStackX is the default for the file type.
-
-### HTML previews
-
-An HTML preview can finish in its original tab while you work in another. Older results are ignored if you edit the source.
+The first tab now sits next to the logo. At the default window size, five tabs fit where four did before. You can still drag the logo to move the window or double-click it to maximize or restore the window.
 
 ### Updating
 
