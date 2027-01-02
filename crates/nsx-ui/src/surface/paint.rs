@@ -26,10 +26,8 @@ enum Draw {
 pub(crate) struct Paint(Vec<Draw>);
 
 impl Paint {
-    /// Iced updates font metrics before it sets bounds. Doing that to a
-    /// populated, unbounded buffer shapes every line on the first layout.
-    /// Give a new editor a finite viewport while it's still empty. The source
-    /// widget supplies its real bounds and preferences normally on first use.
+    /// Original construction path retained only for comparative benchmarks.
+    #[cfg(test)]
     pub(crate) fn bounded_content() -> super::ed::Content<Self> {
         use iced::{
             Size, Theme,

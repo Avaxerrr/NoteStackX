@@ -55,7 +55,17 @@ pub fn offer_private_window(error: &str) -> bool {
         == rfd::MessageDialogResult::Yes
 }
 
+fn prepare_fonts() {
+    // Start the same OnceLock used by Iced while the window and session initialize.
+    // If spawning fails the first text widget initializes it normally.
+    #[cfg(windows)]
+    let _ = std::thread::Builder::new().name("fonts".into()).spawn(|| {
+        iced::advanced::graphics::text::font_system();
+    });
+}
+
 pub fn run(services: Arc<dyn Services>, paths: Vec<PathBuf>, private: bool) {
+    prepare_fonts();
     let result = iced::application(
         move || App::boot(services.clone(), paths.clone(), private),
         App::update,

@@ -35,21 +35,8 @@ fn append(buffer: &mut Content, text: &str) {
 }
 
 pub(super) fn content(text: &str) -> Content {
-    // Bound layout before inserting lines, including short notes and hidden tabs.
-    // The size threshold for splitting interactive pastes is independent.
-    let multiline = text.contains('\n');
-    if !multiline && text.len() < 4096 {
-        return Content::with_text(text);
-    }
-    let mut buffer = crate::surface::Paint::bounded_content();
-    if multiline {
-        append(&mut buffer, text);
-    } else {
-        // Let the first visible layout shape long paragraphs at the actual
-        // window width instead of shaping them first with unbounded metrics.
-        buffer.perform(Action::Edit(Edit::Paste(Arc::new(text.into()))));
-    }
-    buffer
+    // The patched editor builds all lines directly and defers shaping to layout.
+    Content::with_text(text)
 }
 
 impl Tab {
@@ -87,6 +74,45 @@ impl Tab {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn previous_content(text: &str) -> Content {
+        let mut buffer = crate::surface::Paint::bounded_content();
+        append(&mut buffer, text);
+        buffer
+    }
+
+    #[test]
+    fn inactive_editor_has_all_lines_without_glyph_layout() {
+        use iced::advanced::{graphics::text::Editor, text::editor::Editor as _};
+        let text = "λ\t🦀 text\n".repeat(1024);
+        let editor = Editor::with_text(&text);
+        let lines = &editor.buffer().lines;
+        assert_eq!(lines.len(), 1025);
+        assert!(lines.iter().all(|line| line.shape_opt().is_none()));
+        assert_eq!(lines.last().unwrap().text(), "");
+    }
+
+    #[test]
+    fn restored_editor_can_save_and_edit_before_first_layout() {
+        let text = "first\n日本語\nlast\n";
+        let cursor = text.find("last").unwrap();
+        let mut tab = Tab::from(
+            1,
+            Snapshot {
+                text: text.into(),
+                cursor,
+                anchor: cursor,
+                ..Snapshot::default()
+            },
+        );
+        assert_eq!(tab.snapshot().text, text);
+        tab.edit(Action::Edit(Edit::Insert('X')));
+        assert_eq!(tab.source(), "first\n日本語\nXlast\n");
+        tab.step(false);
+        layout_buffer(&tab.buffer);
+        assert_eq!(tab.snapshot().text, text);
+        assert_eq!(tab.snapshot().cursor, cursor);
+    }
 
     #[test]
     fn multiline_restore_preserves_selection_and_first_undo() {
@@ -158,7 +184,7 @@ mod tests {
                 for n in [i % 2, 1 - i % 2] {
                     let start = std::time::Instant::now();
                     let mut buffer = if n == 0 {
-                        Content::with_text(&text)
+                        previous_content(&text)
                     } else {
                         content(&text)
                     };
@@ -173,7 +199,7 @@ mod tests {
                     assert_eq!(buffer.line_count(), rows + 1);
                 }
             }
-            for (name, mut samples) in ["previous", "bounded"].into_iter().zip(times) {
+            for (name, mut samples) in ["previous", "direct"].into_iter().zip(times) {
                 samples.sort_unstable();
                 println!(
                     "{rows} rows {name} median={}us p95={}us",
@@ -195,11 +221,10 @@ mod tests {
                 let n = (i + j) % 2;
                 let start = std::time::Instant::now();
                 let mut buffer = if n == 0 {
-                    Content::new()
+                    previous_content(&text)
                 } else {
-                    crate::surface::Paint::bounded_content()
+                    content(&text)
                 };
-                append(&mut buffer, &text);
                 let line = if i % 2 == 0 { 0 } else { 20000 };
                 buffer.move_to(Cursor {
                     position: Position { line, column: 0 },
@@ -213,10 +238,10 @@ mod tests {
                 assert_eq!(buffer.line_count(), 20001);
             }
         }
-        for (name, mut samples) in ["unbounded", "bounded"].into_iter().zip(times) {
+        for (name, mut samples) in ["previous", "direct"].into_iter().zip(times) {
             samples.sort_unstable();
             println!(
-                "append and first layout {name} median={}us max={}us",
+                "construction and first layout {name} median={}us max={}us",
                 (samples[4] + samples[5]) / 2,
                 samples[9]
             );

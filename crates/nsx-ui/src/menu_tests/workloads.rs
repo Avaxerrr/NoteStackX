@@ -1,6 +1,56 @@
 //! Generated notes only. Time the UI thread, excluding presentation and disk writes.
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn parallel_font_discovery_matches_system_order_and_face_ids() {
+    use iced::advanced::graphics::text::cosmic_text::{FontSystem, fontdb};
+    let mut reference = fontdb::Database::new();
+    reference.load_system_fonts();
+    let fonts = FontSystem::new();
+    assert_eq!(fonts.db().len(), reference.len());
+    for (actual, expected) in fonts.db().faces().zip(reference.faces()) {
+        assert_eq!(actual.id, expected.id);
+        assert_eq!(actual.index, expected.index);
+        assert_eq!(actual.post_script_name, expected.post_script_name);
+        assert_eq!(actual.families, expected.families);
+        assert_eq!(actual.weight, expected.weight);
+        assert_eq!(actual.style, expected.style);
+        assert_eq!(actual.stretch, expected.stretch);
+        assert_eq!(actual.monospaced, expected.monospaced);
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn software_icons_and_svg_text_render_in_the_same_window() {
+    use iced_tiny_skia::core::{Svg, renderer::Headless as _, svg};
+    use svg::Renderer as _;
+
+    let mut renderer = iced_tiny_skia::Renderer::new(design::ui_font(), iced::Pixels(16.));
+    let bounds = Rectangle::with_size(Size::new(64., 32.));
+    let size = Size::new(64, 32);
+    let mut render = |body: &str| {
+        let xml = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32">{body}</svg>"#
+        );
+        let handle = svg::Handle::from_memory(xml.into_bytes());
+        assert_eq!(renderer.measure_svg(&handle), size);
+        renderer.reset(bounds);
+        renderer.draw_svg(Svg::new(handle), bounds, bounds);
+        let image = renderer.screenshot(size, 1., Color::WHITE);
+        assert!(image.as_chunks::<4>().0.iter().any(|pixel| pixel[0] < 128));
+        image
+    };
+
+    let path = r#"<path d="M2 2H20V20H2Z"/>"#;
+    let icon = render(path);
+    let first = render(r#"<text y="24" font-family="Segoe UI" font-size="20">ABC</text>"#);
+    let second = render(r#"<text y="24" font-family="Segoe UI" font-size="20">123</text>"#);
+    assert!(first != second);
+    assert!(icon == render(path));
+}
+
 fn measure(label: &str, mut run: impl FnMut()) {
     let mut times = Vec::new();
     for n in 0..23 {

@@ -87,25 +87,16 @@ impl editor::Editor for Editor {
     type Font = Font;
 
     fn with_text(text: &str) -> Self {
-        let mut buffer = cosmic_text::Buffer::new_empty(cosmic_text::Metrics {
-            font_size: 1.0,
-            line_height: 1.0,
-        });
-
-        let mut font_system =
-            text::font_system().write().expect("Write font system");
-
-        buffer.set_text(
-            font_system.raw(),
+        // Restoring hidden tabs needs the source and selection immediately,
+        // but no font lock or glyph layout until the editor is actually used.
+        let buffer = cosmic_text::Buffer::new_unshaped(
             text,
             &cosmic_text::Attrs::new(),
             cosmic_text::Shaping::Advanced,
-            None,
         );
 
         Editor(Some(Arc::new(Internal {
             editor: cosmic_text::Editor::new(buffer),
-            version: font_system.version(),
             ..Default::default()
         })))
     }
@@ -584,13 +575,15 @@ impl editor::Editor for Editor {
 
             if new_size.0 != metrics.font_size
                 || new_line_height.0 != metrics.line_height
+                || new_bounds != internal.bounds
             {
-                log::trace!("Updating `Metrics` of `Editor`...");
-
-                buffer.set_metrics(
+                buffer.set_metrics_and_size(
                     font_system.raw(),
                     cosmic_text::Metrics::new(new_size.0, new_line_height.0),
+                    Some(new_bounds.width),
+                    Some(new_bounds.height),
                 );
+                internal.bounds = new_bounds;
             }
 
             let new_wrap = text::to_wrap(new_wrapping);
@@ -599,18 +592,6 @@ impl editor::Editor for Editor {
                 log::trace!("Updating `Wrap` strategy of `Editor`...");
 
                 buffer.set_wrap(font_system.raw(), new_wrap);
-            }
-
-            if new_bounds != internal.bounds {
-                log::trace!("Updating size of `Editor`...");
-
-                buffer.set_size(
-                    font_system.raw(),
-                    Some(new_bounds.width),
-                    Some(new_bounds.height),
-                );
-
-                internal.bounds = new_bounds;
             }
 
             if let Some(topmost_line_changed) =

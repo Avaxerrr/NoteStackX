@@ -20,6 +20,7 @@ const WINDOW: Size = Size::new(980., 760.);
 type Document = Arc<dyn PdfDocument>;
 
 pub fn run_reader(services: Arc<dyn Services>, path: PathBuf) {
+    crate::prepare_fonts();
     let name = path
         .file_name()
         .unwrap_or_default()

@@ -15,6 +15,9 @@ pub use harfrust;
 
 use super::fallback::{Fallback, Fallbacks, MonospaceFallbackInfo, PlatformFallback};
 
+#[cfg(all(windows, feature = "std"))]
+mod windows;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FontMatchKey {
     pub(crate) font_weight_diff: u16,
@@ -397,6 +400,9 @@ impl FontSystem {
         #[cfg(not(target_arch = "wasm32"))]
         let now = std::time::Instant::now();
 
+        #[cfg(windows)]
+        windows::load(db);
+        #[cfg(not(windows))]
         db.load_system_fonts();
 
         for source in fonts {

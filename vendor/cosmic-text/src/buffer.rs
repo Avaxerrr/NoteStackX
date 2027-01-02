@@ -691,6 +691,17 @@ impl Buffer {
         }
     }
 
+    /// Create the editor's lines without measuring glyphs. The first layout
+    /// supplies the actual metrics and bounds. Keep a finite viewport for
+    /// keyboard actions that might arrive before that layout.
+    pub fn new_unshaped(text: &str, attrs: &Attrs, shaping: Shaping) -> Self {
+        let mut buffer = Self::new_empty(Metrics::new(16.0, 20.0));
+        buffer.width_opt = Some(1024.0);
+        buffer.height_opt = Some(32.0);
+        buffer.populate_lines(text, attrs, shaping);
+        buffer
+    }
+
     /// Set text of buffer, using provided attributes for each line by default
     pub fn set_text(
         &mut self,
@@ -700,6 +711,17 @@ impl Buffer {
         shaping: Shaping,
         alignment: Option<Align>,
     ) {
+        self.populate_lines(text, attrs, shaping);
+        if alignment.is_some() {
+            self.lines.iter_mut().for_each(|line| {
+                line.set_align(alignment);
+            });
+        }
+        self.scroll = Scroll::default();
+        self.shape_until_scroll(font_system, false);
+    }
+
+    fn populate_lines(&mut self, text: &str, attrs: &Attrs, shaping: Shaping) {
         self.lines.clear();
         for (range, ending) in LineIter::new(text) {
             self.lines.push(BufferLine::new(
@@ -725,15 +747,6 @@ impl Buffer {
                 shaping,
             ));
         }
-
-        if alignment.is_some() {
-            self.lines.iter_mut().for_each(|line| {
-                line.set_align(alignment);
-            });
-        }
-
-        self.scroll = Scroll::default();
-        self.shape_until_scroll(font_system, false);
     }
 
     /// Set text of buffer, using an iterator of styled spans (pairs of text and attributes)

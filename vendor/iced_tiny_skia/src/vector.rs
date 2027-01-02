@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::hash_map;
 use std::fs;
 use std::panic;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Debug)]
 pub struct Pipeline {
@@ -73,7 +73,7 @@ struct Cache {
     tree_hits: FxHashSet<u64>,
     rasters: FxHashMap<RasterKey, tiny_skia::Pixmap>,
     raster_hits: FxHashSet<RasterKey>,
-    fontdb: Option<Arc<usvg::fontdb::Database>>,
+    fontdb: OnceLock<Arc<usvg::fontdb::Database>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -87,24 +87,27 @@ impl Cache {
     fn load(&mut self, handle: &Handle) -> Option<&usvg::Tree> {
         let id = handle.id();
 
-        // TODO: Reuse `cosmic-text` font database
-        if self.fontdb.is_none() {
-            let mut fontdb = usvg::fontdb::Database::new();
-            fontdb.load_system_fonts();
-
-            self.fontdb = Some(Arc::new(fontdb));
-        }
-
-        let options = usvg::Options {
-            fontdb: self
-                .fontdb
-                .as_ref()
-                .expect("fontdb must be initialized")
-                .clone(),
-            ..usvg::Options::default()
-        };
-
         if let hash_map::Entry::Vacant(entry) = self.trees.entry(id) {
+            // The toolbar and logo use paths. Only scan system fonts if
+            // usvg actually needs to lay out text, including nested SVGs.
+            let mut options = usvg::Options::default();
+            if let Some(db) = self.fontdb.get() {
+                options.fontdb = Arc::clone(db);
+            } else {
+                let fonts = &self.fontdb;
+                let select = options.font_resolver.select_font;
+                options.font_resolver.select_font = Box::new(move |font, db| {
+                    if db.is_empty() {
+                        *db = Arc::clone(fonts.get_or_init(|| {
+                            let mut system = usvg::fontdb::Database::new();
+                            system.load_system_fonts();
+                            Arc::new(system)
+                        }));
+                    }
+                    select(font, db)
+                });
+            }
+
             let svg = match handle.data() {
                 Data::Path(path) => {
                     fs::read_to_string(path).ok().and_then(|contents| {
