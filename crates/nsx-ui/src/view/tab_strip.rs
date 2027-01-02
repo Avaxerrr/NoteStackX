@@ -5,7 +5,7 @@ use super::*;
 impl App {
     pub(super) fn tab_strip(&self, p: Palette) -> El<'_> {
         let mut tabs = row![].spacing(4).align_y(Center);
-        let room = (self.width - 405.).max(185.);
+        let room = self.tab_room();
         let visible = self.tab_window();
         let limit = visible.len();
         let start = visible.start;

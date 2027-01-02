@@ -351,18 +351,18 @@ fn dragging_a_visible_tab_preserves_the_strip_and_draws_a_moving_label() {
     }
     let mut window = Window::new(&app);
     let range = app.tab_window();
-    assert_eq!(range, 2..6);
+    assert_eq!(range, 1..6);
     window.pointer(
         &mut app,
-        Point::new(200., 21.),
+        Point::new(105., 21.),
         Mouse::ButtonPressed(Button::Left),
     );
     assert_eq!(app.tab_window(), range);
-    assert_eq!(app.tab().id, 3);
-    window.hover(&mut app, 403., 21.);
-    assert_eq!(app.active, 3);
+    assert_eq!(app.tab().id, 2);
+    window.hover(&mut app, 260., 21.);
+    assert_eq!(app.active, 2);
     let a = window.paint(&app);
-    window.hover(&mut app, 461., 21.);
+    window.hover(&mut app, 318., 21.);
     let b = window.paint(&app);
     let header = 44 * a.width() as usize;
     let changed = a.pixels()[..header]
@@ -371,18 +371,18 @@ fn dragging_a_visible_tab_preserves_the_strip_and_draws_a_moving_label() {
         .filter(|(before, after)| before != after)
         .count();
     assert!(changed > 500, "the label should visibly follow the pointer");
-    window.hover(&mut app, 591., 21.);
+    window.hover(&mut app, 424., 21.);
     window.pointer(
         &mut app,
-        Point::new(591., 21.),
+        Point::new(424., 21.),
         Mouse::ButtonReleased(Button::Left),
     );
     assert!(app.dragging.is_none());
-    assert_eq!(app.active, 4);
+    assert_eq!(app.active, 3);
     assert_eq!(app.tab_window(), range);
     assert_eq!(
         app.tabs.iter().map(|t| t.id).collect::<Vec<_>>(),
-        [1, 2, 4, 5, 3, 6]
+        [1, 3, 4, 2, 5, 6]
     );
 }
 

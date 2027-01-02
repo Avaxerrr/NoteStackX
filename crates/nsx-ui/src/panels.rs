@@ -390,7 +390,7 @@ impl App {
             Menu::Format => 91,
             Menu::View => 152,
             Menu::Tools => 199,
-            Menu::Tabs => 145,
+            Menu::Tabs => tabs::TAB_LEFT,
             Menu::Language | Menu::Encoding | Menu::Context => 0,
         };
         let (top, bottom) = match m {

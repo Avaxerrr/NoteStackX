@@ -1,5 +1,9 @@
 use super::*;
 
+pub(super) const LOGO_WIDTH: u32 = 54;
+pub(super) const TITLE_GAP: u32 = 3;
+pub(super) const TAB_LEFT: u32 = LOGO_WIDTH + TITLE_GAP;
+
 #[derive(Clone, Copy)]
 pub(super) struct Drag {
     pub id: Id,
@@ -7,9 +11,14 @@ pub(super) struct Drag {
 }
 
 impl App {
+    pub(super) fn tab_room(&self) -> f32 {
+        // Reserve room for the tab actions, drag area and window controls.
+        (self.width - TAB_LEFT as f32 - 260.).max(185.)
+    }
+
     // Keep visible tabs stationary when another visible tab is selected.
     pub(super) fn tab_window(&self) -> std::ops::Range<usize> {
-        let slots = (((self.width - 405.).max(185.) / 146.) as usize).clamp(1, self.tabs.len());
+        let slots = ((self.tab_room() / 146.) as usize).clamp(1, self.tabs.len());
         let first = self.first_tab.clamp(
             (self.active + 1).saturating_sub(slots),
             self.active.min(self.tabs.len() - slots),

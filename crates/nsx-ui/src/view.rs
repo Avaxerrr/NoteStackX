@@ -85,21 +85,9 @@ impl App {
         format!("{}   {}", name, self.binding_label(key))
     }
     fn titlebar(&self, p: Palette) -> El<'_> {
-        let brand = mouse_area(
-            container(
-                row![
-                    logo(28.),
-                    text("NoteStackX").font(strong()).color(p.ink).size(14)
-                ]
-                .spacing(6)
-                .align_y(Center),
-            )
-            .height(44)
-            .center_y(44)
-            .padding([0, 13]),
-        )
-        .on_press(Msg::Win(Win::Drag))
-        .on_double_click(Msg::Win(Win::Max));
+        let brand = mouse_area(container(logo(28.)).center_x(tabs::LOGO_WIDTH).center_y(44))
+            .on_press(Msg::Win(Win::Drag))
+            .on_double_click(Msg::Win(Win::Max));
         let titles = self.tab_strip(p);
         let drag = mouse_area(container(space()).width(Fill).height(44))
             .on_press(Msg::Win(Win::Drag))
@@ -146,7 +134,7 @@ impl App {
             drag
         ]
         .align_y(Center)
-        .spacing(3);
+        .spacing(tabs::TITLE_GAP);
         if self.focus {
             bar = bar.push(tool(
                 p,
